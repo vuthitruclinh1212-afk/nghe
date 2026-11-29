@@ -234,6 +234,15 @@ function computeRealTimeAlignmentMap(
   });
 }
 
+const FALLBACK_EMPTY_SENTENCE: TranscriptSentence = {
+  id: 'empty-s',
+  start: 0,
+  end: 5,
+  tokens: ['请', '添加', '音频', '或', '字幕'],
+  pinyin: 'qǐng tiānjiā yīnpín huò zìmù',
+  meaning: 'Hãy tải tệp MP3 hoặc nhập phụ đề bài học của bạn để bắt đầu luyện Shadowing.'
+};
+
 export default function ShadowingWorkspace({
   sentences,
   activeSentenceIdx,
@@ -243,7 +252,9 @@ export default function ShadowingWorkspace({
   onShowToast
 }: ShadowingWorkspaceProps) {
   const currentSentence =
-    sentences[activeSentenceIdx % Math.max(1, sentences.length)] || sentences[0];
+    sentences[activeSentenceIdx % Math.max(1, sentences.length)] ||
+    sentences[0] ||
+    FALLBACK_EMPTY_SENTENCE;
 
   const sentenceDurationSec = Math.max(
     2.4,

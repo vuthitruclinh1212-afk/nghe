@@ -32,6 +32,7 @@ import {
   X
 } from 'lucide-react';
 import {
+  EMPTY_LESSON_PLACEHOLDER,
   INITIAL_LESSONS,
   INITIAL_VOCAB,
   LessonItem,
@@ -57,8 +58,8 @@ interface WordPopoverState {
 }
 
 const STORAGE_KEYS = {
-  LESSONS: 'xinglisten_lessons_v1',
-  VOCAB: 'xinglisten_vocab_v1'
+  LESSONS: 'xinglisten_lessons_v2',
+  VOCAB: 'xinglisten_vocab_v2'
 };
 
 export function formatTime(seconds: number): string {
@@ -73,6 +74,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<MainView>('library');
   const [lessons, setLessons] = useState<LessonItem[]>(() => {
     try {
+      localStorage.removeItem('xinglisten_lessons_v1');
       const saved = localStorage.getItem(STORAGE_KEYS.LESSONS);
       return saved ? JSON.parse(saved) : INITIAL_LESSONS;
     } catch {
@@ -81,6 +83,7 @@ export default function App() {
   });
   const [vocabList, setVocabList] = useState<VocabItem[]>(() => {
     try {
+      localStorage.removeItem('xinglisten_vocab_v1');
       const saved = localStorage.getItem(STORAGE_KEYS.VOCAB);
       return saved ? JSON.parse(saved) : INITIAL_VOCAB;
     } catch {
@@ -88,12 +91,14 @@ export default function App() {
     }
   });
 
-  const [currentLessonId, setCurrentLessonId] = useState<string>('l1');
+  const [currentLessonId, setCurrentLessonId] = useState<string>('');
   const currentLesson =
-    lessons.find((l) => l.id === currentLessonId) || lessons[0];
+    lessons.find((l) => l.id === currentLessonId) ||
+    lessons[0] ||
+    EMPTY_LESSON_PLACEHOLDER;
 
   // Audio Player State
-  const [currentTime, setCurrentTime] = useState<number>(83); // Starts at 01:23 like screenshot 1
+  const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [voiceBoost, setVoiceBoost] = useState<boolean>(false);
@@ -127,7 +132,8 @@ export default function App() {
     blur: false
   });
   const [drawTool, setDrawTool] = useState<DrawTool>('none');
-  const [showHandwritingDemo, setShowHandwritingDemo] = useState<boolean>(true);
+  const [showHandwritingDemo, setShowHandwritingDemo] =
+    useState<boolean>(false);
   const [dictationIndex, setDictationIndex] = useState<number>(0);
   const [dictationInput, setDictationInput] = useState<string>('');
   const [dictationFeedback, setDictationFeedback] = useState<{
@@ -1501,169 +1507,239 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
-                    {(recentLessons.length > 0
-                      ? recentLessons
-                      : filteredLessons.slice(0, 4)
-                    ).map((lesson) => {
-                      const isSelected = lesson.id === currentLesson.id;
-                      return (
-                        <div
-                          key={lesson.id}
-                          onClick={() => handleSelectLesson(lesson.id, false)}
-                          onDoubleClick={() =>
-                            handleSelectLesson(lesson.id, true)
-                          }
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter')
-                              handleSelectLesson(lesson.id, true);
-                          }}
-                          className={`group rounded-2xl p-3.5 transition-all cursor-pointer border text-left flex flex-col justify-between gap-2.5 ${
-                            isSelected
-                              ? 'bg-[#261e4b]/85 border-purple-300/55 shadow-[0_0_22px_rgba(192,132,252,0.22)]'
-                              : 'bg-[#1a1536]/65 border-purple-300/20 hover:bg-[#231c47]/75 hover:border-purple-300/40'
-                          }`}
+                  {filteredLessons.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-purple-300/30 bg-white/[0.03] p-8 text-center my-4 space-y-3">
+                      <FileAudio className="w-10 h-10 text-purple-300/60 mx-auto" />
+                      <div className="space-y-1">
+                        <h3 className="text-base font-semibold text-white">
+                          Chưa có bài nghe nào trong thư viện
+                        </h3>
+                        <p className="text-xs text-purple-200/70 max-w-md mx-auto leading-relaxed">
+                          Tất cả bài mẫu đã được xóa. Hãy tải lên tệp MP3 / WAV kèm phụ đề SRT / TXT từ máy tính hoặc nhập văn bản tiếng Trung để bắt đầu học.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500/45 to-cyan-400/35 border border-cyan-400/50 text-white hover:brightness-110 flex items-center gap-1.5"
                         >
-                          <div className="flex items-start gap-3">
-                            {/* File MP3 Music Icon Badge matching Mockup 2 */}
-                            <div className="w-11 h-12 rounded-xl bg-white/[0.05] border border-purple-300/25 flex flex-col items-center justify-center shrink-0 text-purple-200/80 group-hover:border-cyan-400/50 group-hover:text-cyan-300 transition-colors">
-                              <Music className="w-4 h-4 mb-0.5" />
-                              <span className="text-[9px] font-mono-code font-semibold tracking-wider">
-                                {lesson.source}
-                              </span>
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <h3 className="text-[14px] font-semibold text-white truncate">
-                                  {lesson.title}
-                                </h3>
-                              </div>
-
-                              {/* Tag chips matching Mockup 2 (Gold HSK 3, Đời sống, Cyan Tốc độ nhanh) */}
-                              <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                {lesson.tags.map((tag, i) => (
-                                  <span
-                                    key={i}
-                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                                      tag.color === 'gold'
-                                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/35 shadow-[0_0_10px_rgba(251,191,36,0.15)]'
-                                        : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/35 shadow-[0_0_10px_rgba(34,211,238,0.15)]'
-                                    }`}
-                                  >
-                                    {tag.label}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Progress bar row: Đã nghe [---] 10% ngày thêm */}
-                          <div className="flex items-center gap-2.5 text-[11px] text-purple-200/70 pt-0.5">
-                            <span className="shrink-0">Đã nghe</span>
-                            <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-gradient-to-r from-purple-400 to-pink-400"
-                                style={{ width: `${lesson.progress}%` }}
-                              />
-                            </div>
-                            <span className="shrink-0 text-purple-200/60">
-                              {lesson.dateAdded}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Section 2: Thư viện bài nghe */}
-                  <div className="flex items-center justify-between mb-3">
-                    <h2 className="editorial-heading text-[22px] text-white">
-                      Thư viện bài nghe
-                    </h2>
-                    <span className="text-xs text-purple-200/60">
-                      Nhấp đúp vào bài bất kỳ để mở Không gian luyện nghe
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {libraryLessons.map((lesson) => {
-                      const isSelected = lesson.id === currentLesson.id;
-                      return (
-                        <div
-                          key={`lib-${lesson.id}`}
-                          onClick={() => handleSelectLesson(lesson.id, false)}
-                          onDoubleClick={() =>
-                            handleSelectLesson(lesson.id, true)
-                          }
-                          role="button"
-                          tabIndex={0}
-                          className={`group rounded-2xl p-3.5 transition-all cursor-pointer border text-left flex flex-col justify-between gap-2.5 ${
-                            isSelected
-                              ? 'bg-[#261e4b]/85 border-cyan-400/55 shadow-[0_0_20px_rgba(34,211,238,0.2)]'
-                              : 'bg-[#1a1536]/65 border-purple-300/20 hover:bg-[#231c47]/75 hover:border-purple-300/40'
-                          }`}
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>+ Tải tệp MP3 / SRT từ máy</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsImportLinkModalOpen(true)}
+                          className="px-4 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 border border-purple-300/25 text-purple-100"
                         >
-                          <div className="flex items-start gap-3">
-                            <div className="w-11 h-12 rounded-xl bg-white/[0.05] border border-purple-300/25 flex flex-col items-center justify-center shrink-0 text-purple-200/80">
-                              <Music className="w-4 h-4 mb-0.5" />
-                              <span className="text-[9px] font-mono-code font-semibold">
-                                {lesson.source}
-                              </span>
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-1">
-                                <h3 className="text-[14px] font-semibold text-white truncate">
-                                  {lesson.title}
-                                </h3>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleSelectLesson(lesson.id, true);
-                                  }}
-                                  className="opacity-0 group-hover:opacity-100 px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 text-[10px] font-medium transition-opacity shrink-0"
-                                >
-                                  Học ngay
-                                </button>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                {lesson.tags.map((tag, i) => (
-                                  <span
-                                    key={i}
-                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                                      tag.color === 'gold'
-                                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/35'
-                                        : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/35'
-                                    }`}
-                                  >
-                                    {tag.label}
+                          + Dán Link Video / Văn bản
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
+                        {(recentLessons.length > 0
+                          ? recentLessons
+                          : filteredLessons.slice(0, 4)
+                        ).map((lesson) => {
+                          const isSelected = lesson.id === currentLesson.id;
+                          return (
+                            <div
+                              key={lesson.id}
+                              onClick={() =>
+                                handleSelectLesson(lesson.id, false)
+                              }
+                              onDoubleClick={() =>
+                                handleSelectLesson(lesson.id, true)
+                              }
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter')
+                                  handleSelectLesson(lesson.id, true);
+                              }}
+                              className={`group rounded-2xl p-3.5 transition-all cursor-pointer border text-left flex flex-col justify-between gap-2.5 ${
+                                isSelected
+                                  ? 'bg-[#261e4b]/85 border-purple-300/55 shadow-[0_0_22px_rgba(192,132,252,0.22)]'
+                                  : 'bg-[#1a1536]/65 border-purple-300/20 hover:bg-[#231c47]/75 hover:border-purple-300/40'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                <div className="w-11 h-12 rounded-xl bg-white/[0.05] border border-purple-300/25 flex flex-col items-center justify-center shrink-0 text-purple-200/80 group-hover:border-cyan-400/50 group-hover:text-cyan-300 transition-colors">
+                                  <Music className="w-4 h-4 mb-0.5" />
+                                  <span className="text-[9px] font-mono-code font-semibold tracking-wider">
+                                    {lesson.source}
                                   </span>
-                                ))}
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-[14px] font-semibold text-white truncate">
+                                      {lesson.title}
+                                    </h3>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setLessons((prev) =>
+                                          prev.filter((x) => x.id !== lesson.id)
+                                        );
+                                        showToast(
+                                          `Đã xóa bài nghe "${lesson.title}"`
+                                        );
+                                      }}
+                                      title="Xóa bài nghe này"
+                                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-500/20 text-purple-200/60 hover:text-rose-300 transition-all shrink-0"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                    {lesson.tags.map((tag, i) => (
+                                      <span
+                                        key={i}
+                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
+                                          tag.color === 'gold'
+                                            ? 'bg-amber-500/25 text-amber-200 border border-amber-400/35 shadow-[0_0_10px_rgba(251,191,36,0.15)]'
+                                            : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/35 shadow-[0_0_10px_rgba(34,211,238,0.15)]'
+                                        }`}
+                                      >
+                                        {tag.label}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2.5 text-[11px] text-purple-200/70 pt-0.5">
+                                <span className="shrink-0">Đã nghe</span>
+                                <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-purple-400 to-pink-400"
+                                    style={{ width: `${lesson.progress}%` }}
+                                  />
+                                </div>
+                                <span className="shrink-0 text-purple-200/60">
+                                  {lesson.dateAdded}
+                                </span>
                               </div>
                             </div>
-                          </div>
+                          );
+                        })}
+                      </div>
 
-                          <div className="flex items-center gap-2.5 text-[11px] text-purple-200/70 pt-0.5">
-                            <span className="shrink-0">Đã nghe</span>
-                            <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-gradient-to-r from-purple-400 to-cyan-400"
-                                style={{ width: `${lesson.progress}%` }}
-                              />
+                      {/* Section 2: Thư viện bài nghe */}
+                      <div className="flex items-center justify-between mb-3">
+                        <h2 className="editorial-heading text-[22px] text-white">
+                          Thư viện bài nghe
+                        </h2>
+                        <span className="text-xs text-purple-200/60">
+                          Nhấp đúp vào bài bất kỳ để mở Không gian luyện nghe
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {libraryLessons.map((lesson) => {
+                          const isSelected = lesson.id === currentLesson.id;
+                          return (
+                            <div
+                              key={`lib-${lesson.id}`}
+                              onClick={() =>
+                                handleSelectLesson(lesson.id, false)
+                              }
+                              onDoubleClick={() =>
+                                handleSelectLesson(lesson.id, true)
+                              }
+                              role="button"
+                              tabIndex={0}
+                              className={`group rounded-2xl p-3.5 transition-all cursor-pointer border text-left flex flex-col justify-between gap-2.5 ${
+                                isSelected
+                                  ? 'bg-[#261e4b]/85 border-cyan-400/55 shadow-[0_0_20px_rgba(34,211,238,0.2)]'
+                                  : 'bg-[#1a1536]/65 border-purple-300/20 hover:bg-[#231c47]/75 hover:border-purple-300/40'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                <div className="w-11 h-12 rounded-xl bg-white/[0.05] border border-purple-300/25 flex flex-col items-center justify-center shrink-0 text-purple-200/80">
+                                  <Music className="w-4 h-4 mb-0.5" />
+                                  <span className="text-[9px] font-mono-code font-semibold">
+                                    {lesson.source}
+                                  </span>
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <h3 className="text-[14px] font-semibold text-white truncate">
+                                      {lesson.title}
+                                    </h3>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleSelectLesson(lesson.id, true);
+                                        }}
+                                        className="opacity-0 group-hover:opacity-100 px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 text-[10px] font-medium transition-opacity"
+                                      >
+                                        Học ngay
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setLessons((prev) =>
+                                            prev.filter(
+                                              (x) => x.id !== lesson.id
+                                            )
+                                          );
+                                          showToast(
+                                            `Đã xóa bài nghe "${lesson.title}"`
+                                          );
+                                        }}
+                                        title="Xóa bài nghe này"
+                                        className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-500/20 text-purple-200/60 hover:text-rose-300 transition-all"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                    {lesson.tags.map((tag, i) => (
+                                      <span
+                                        key={i}
+                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
+                                          tag.color === 'gold'
+                                            ? 'bg-amber-500/25 text-amber-200 border border-amber-400/35'
+                                            : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/35'
+                                        }`}
+                                      >
+                                        {tag.label}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2.5 text-[11px] text-purple-200/70 pt-0.5">
+                                <span className="shrink-0">Đã nghe</span>
+                                <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-purple-400 to-cyan-400"
+                                    style={{ width: `${lesson.progress}%` }}
+                                  />
+                                </div>
+                                <span className="shrink-0 text-purple-200/60">
+                                  {lesson.dateAdded}
+                                </span>
+                              </div>
                             </div>
-                            <span className="shrink-0 text-purple-200/60">
-                              Ngày thêm
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
               </section>
 
@@ -1883,82 +1959,92 @@ export default function App() {
                     {/* MODE 1: Interactive Multi-Layer Chinese Transcript + Glowing Gold Highlights (Matches Ảnh 1) */}
                     {studioMode === 'transcript' && (
                       <div className="space-y-6 pb-8">
-                        {currentLesson.sentences.map((sent, sIdx) => {
-                          const isActive =
-                            currentTime >= sent.start && currentTime < sent.end;
-                          return (
-                            <div
-                              key={sent.id}
-                              className={`sentence-card rounded-xl p-2.5 -mx-2.5 transition-all ${
-                                isActive
-                                  ? 'bg-purple-500/15 border border-purple-300/35'
-                                  : 'hover:bg-white/[0.03]'
-                              }`}
-                            >
-                              {/* Hanzi Line with Click-to-Define & Glowing Gold Highlight Pill */}
-                              {layers.hanzi && (
-                                <div className="hanzi-line font-cn text-[24px] md:text-[26px] font-medium leading-[1.55] tracking-wide text-white flex flex-wrap items-baseline gap-y-1">
-                                  {sent.tokens.map((token, tIdx) => {
-                                    // Highlight "多美的茶。" in glowing gold like Mockup 1
-                                    const isGoldToken =
-                                      sIdx === 0 && tIdx >= 7;
-                                    return (
+                        {currentLesson.sentences.length === 0 ? (
+                          <div className="rounded-2xl border border-dashed border-purple-300/30 bg-white/[0.03] p-6 text-center space-y-3">
+                            <p className="text-sm font-medium text-white">
+                              Chưa có bài nghe hoặc phụ đề đang mở
+                            </p>
+                            <p className="text-xs text-purple-200/70">
+                              Hãy tải lên tệp MP3 / SRT từ máy hoặc dán văn bản tiếng Trung để hiển thị phụ đề tương tác.
+                            </p>
+                            <div className="flex justify-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500/40 to-cyan-400/30 border border-cyan-400/45 text-white"
+                              >
+                                + Tải tệp MP3 / SRT
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setIsImportLinkModalOpen(true)}
+                                className="px-3.5 py-1.5 rounded-xl text-xs bg-white/10 text-purple-100"
+                              >
+                                + Nhập văn bản
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          currentLesson.sentences.map((sent, sIdx) => {
+                            const isActive =
+                              currentTime >= sent.start &&
+                              currentTime < sent.end;
+                            return (
+                              <div
+                                key={sent.id}
+                                className={`sentence-card rounded-xl p-2.5 -mx-2.5 transition-all ${
+                                  isActive
+                                    ? 'bg-purple-500/15 border border-purple-300/35'
+                                    : 'hover:bg-white/[0.03]'
+                                }`}
+                              >
+                                {layers.hanzi && (
+                                  <div className="hanzi-line font-cn text-[24px] md:text-[26px] font-medium leading-[1.55] tracking-wide text-white flex flex-wrap items-baseline gap-y-1">
+                                    {sent.tokens.map((token, tIdx) => (
                                       <span
                                         key={tIdx}
                                         onClick={(e) =>
                                           handleWordClick(token, e)
                                         }
-                                        className={`cursor-pointer rounded px-0.5 transition-all ${
-                                          isGoldToken
-                                            ? 'gold-highlight-glow'
-                                            : 'hover:bg-amber-400/25 hover:text-amber-200'
-                                        }`}
+                                        className="cursor-pointer rounded px-0.5 transition-all hover:bg-amber-400/25 hover:text-amber-200"
                                         title="Nhấn để tra từ điển & phát âm"
                                       >
                                         {token}
                                       </span>
-                                    );
-                                  })}
+                                    ))}
 
-                                  {sIdx === 0 && (
-                                    <span className="ml-3 px-2.5 py-0.5 rounded-lg text-[16px] font-sans font-semibold gold-highlight-glow">
-                                      highlight
-                                    </span>
-                                  )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        seekTo(sent.start);
+                                        speakChinese(
+                                          sent.tokens.join(''),
+                                          playbackRate
+                                        );
+                                      }}
+                                      title="Phát câu này"
+                                      className="ml-auto text-xs font-mono-code text-purple-300/60 hover:text-cyan-300 px-1.5 py-0.5 rounded"
+                                    >
+                                      ▶ {formatTime(sent.start)}
+                                    </button>
+                                  </div>
+                                )}
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      seekTo(sent.start);
-                                      speakChinese(
-                                        sent.tokens.join(''),
-                                        playbackRate
-                                      );
-                                    }}
-                                    title="Phát câu này"
-                                    className="ml-auto text-xs font-mono-code text-purple-300/60 hover:text-cyan-300 px-1.5 py-0.5 rounded"
-                                  >
-                                    ▶ {formatTime(sent.start)}
-                                  </button>
-                                </div>
-                              )}
+                                {layers.pinyin && (
+                                  <p className="pinyin-line text-[15px] text-purple-200/80 mt-1 font-normal tracking-wide">
+                                    {sent.pinyin}
+                                  </p>
+                                )}
 
-                              {/* Pinyin Line */}
-                              {layers.pinyin && (
-                                <p className="pinyin-line text-[15px] text-purple-200/80 mt-1 font-normal tracking-wide">
-                                  {sent.pinyin}
-                                </p>
-                              )}
-
-                              {/* Vietnamese Meaning Line */}
-                              {layers.meaning && (
-                                <p className="text-[13.5px] text-purple-200/60 mt-1">
-                                  {sent.meaning}
-                                </p>
-                              )}
-                            </div>
-                          );
-                        })}
+                                {layers.meaning && (
+                                  <p className="text-[13.5px] text-purple-200/60 mt-1">
+                                    {sent.meaning}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
 
                         {/* Glowing Cursive Gold Handwriting Annotation matching Mockup 1 */}
                         {showHandwritingDemo && (
@@ -2467,7 +2553,23 @@ export default function App() {
                   </div>
 
                   {/* Glowing Pink-Purple Translucent Flashcard Box matching Mockup 3 */}
-                  {activeFlashcard && (
+                  {!activeFlashcard ? (
+                    <div className="rounded-2xl border border-dashed border-purple-300/30 bg-white/[0.03] p-6 text-center mb-4 space-y-2.5">
+                      <p className="text-sm font-medium text-white">
+                        Chưa có từ vựng nào trong kho Flashcard
+                      </p>
+                      <p className="text-xs text-purple-200/70">
+                        Nhấn vào từ bất kỳ trong phụ đề bài nghe để lưu hoặc bấm nút bên dưới để tự thêm từ mới.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddVocabOpen(true)}
+                        className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500/40 to-cyan-400/30 border border-cyan-400/45 text-white"
+                      >
+                        + Thêm từ mới
+                      </button>
+                    </div>
+                  ) : (
                     <div className="mb-4">
                       <div
                         className="relative rounded-2xl p-6 text-center border border-pink-300/40"
