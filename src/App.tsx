@@ -13,7 +13,9 @@ import {
   Highlighter,
   Image as ImageIcon,
   Layers,
+  Maximize2,
   Mic,
+  Minimize2,
   MoreHorizontal,
   Music,
   Pause,
@@ -168,6 +170,12 @@ export default function App() {
   const [newSentHanzi, setNewSentHanzi] = useState<string>('');
   const [newSentPinyin, setNewSentPinyin] = useState<string>('');
   const [newSentMeaning, setNewSentMeaning] = useState<string>('');
+  const [docPanelSize, setDocPanelSize] = useState<'normal' | 'wide' | 'full'>(
+    'wide'
+  );
+  const [fullscreenAsset, setFullscreenAsset] = useState<LessonAsset | null>(
+    null
+  );
 
   // Rich Notes & Attachments
   const [noteAttachments, setNoteAttachments] = useState<
@@ -2232,9 +2240,17 @@ export default function App() {
               SCREEN 2: KHÔNG GIAN LUYỆN NGHE CHUYÊN SÂU (Split-Screen — Ảnh 1)
              ================================================================= */}
           {activeView === 'studio' && (
-            <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+            <div className="flex-1 min-h-0 flex flex-col gap-2">
               {/* CENTER SPLIT-SCREEN (Left: pdf, đề, ảnh | Right: note (có định dạng), ảnh, pdf) */}
-              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div
+                className={`flex-1 min-h-0 grid grid-cols-1 gap-2.5 ${
+                  docPanelSize === 'full'
+                    ? 'lg:grid-cols-1'
+                    : docPanelSize === 'wide'
+                    ? 'lg:grid-cols-[1.45fr_1fr]'
+                    : 'lg:grid-cols-2'
+                }`}
+              >
                 {/* LEFT SPLIT PANEL: Interactive PDF/Images/Transcript, Canvas Drawing, Dictation & Shadowing */}
                 <section
                   onDragOver={(e) => {
@@ -2244,12 +2260,12 @@ export default function App() {
                     e.preventDefault();
                     handleFilesAdded(e.dataTransfer.files, true);
                   }}
-                  className="glass-panel p-5 flex flex-col min-h-0 relative overflow-hidden"
+                  className="glass-panel px-2.5 py-2 flex flex-col min-h-0 relative overflow-hidden"
                 >
-                  {/* Top Toolbar: "pdf, đề, ảnh" + Layer Toggles + Add Document Buttons + 4 Drawing Icons */}
-                  <div className="flex items-center justify-between gap-2 mb-4 z-10 flex-wrap">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-[17px] font-semibold text-white tracking-tight">
+                  {/* Compact Single-Row Top Toolbar */}
+                  <div className="flex items-center justify-between gap-1.5 mb-1.5 z-10 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h2 className="text-[15px] font-semibold text-white tracking-tight mr-0.5">
                         pdf, đề, ảnh
                       </h2>
 
@@ -2257,197 +2273,263 @@ export default function App() {
                         type="button"
                         onClick={() => studioQuickAssetInputRef.current?.click()}
                         title="Tải thêm file PDF, ảnh chụp đề bài hoặc file văn bản vào khung này"
-                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 flex items-center gap-1 transition-colors"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 flex items-center gap-1 transition-colors"
                       >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>+ Thêm tài liệu (PDF / Ảnh)</span>
+                        <Upload className="w-3 h-3" />
+                        <span>+ Tài liệu (PDF/Ảnh)</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setIsAddingSentenceInline(true)}
                         title="Nhập hoặc dán thêm văn bản tiếng Trung vào khung tài liệu"
-                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-400/20 hover:bg-cyan-400/30 border border-cyan-400/45 text-cyan-200 flex items-center gap-1 transition-colors"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-cyan-400/20 hover:bg-cyan-400/30 border border-cyan-400/45 text-cyan-200 flex items-center gap-1 transition-colors"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>+ Thêm văn bản</span>
+                        <Plus className="w-3 h-3" />
+                        <span>Thêm văn bản</span>
                       </button>
 
-                      {studioMode === 'transcript' && (
-                        <div className="flex items-center gap-1 bg-white/[0.04] p-0.5 rounded-lg border border-purple-300/20">
-                          {[
-                            { key: 'hanzi', label: 'Hán' },
-                            { key: 'pinyin', label: 'Pinyin' },
-                            { key: 'meaning', label: 'Nghĩa' },
-                            { key: 'blur', label: 'Làm mờ' }
-                          ].map((item) => {
-                            const active =
-                              layers[item.key as keyof typeof layers];
-                            return (
-                              <button
-                                key={item.key}
-                                type="button"
-                                onClick={() =>
-                                  setLayers((prev) => ({
-                                    ...prev,
-                                    [item.key]:
-                                      !prev[item.key as keyof typeof layers]
-                                  }))
-                                }
-                                className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors ${
-                                  active
-                                    ? 'bg-purple-500/35 text-amber-200 border border-purple-300/40'
-                                    : 'text-purple-200/60 hover:text-white'
-                                }`}
-                              >
-                                {item.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
+                      {studioMode === 'transcript' &&
+                        currentLesson.sentences.length > 0 && (
+                          <div className="flex items-center gap-0.5 bg-white/[0.04] p-0.5 rounded-md border border-purple-300/20">
+                            {[
+                              { key: 'hanzi', label: 'Hán' },
+                              { key: 'pinyin', label: 'Pinyin' },
+                              { key: 'meaning', label: 'Nghĩa' },
+                              { key: 'blur', label: 'Làm mờ' }
+                            ].map((item) => {
+                              const active =
+                                layers[item.key as keyof typeof layers];
+                              return (
+                                <button
+                                  key={item.key}
+                                  type="button"
+                                  onClick={() =>
+                                    setLayers((prev) => ({
+                                      ...prev,
+                                      [item.key]:
+                                        !prev[item.key as keyof typeof layers]
+                                    }))
+                                  }
+                                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-medium transition-colors ${
+                                    active
+                                      ? 'bg-purple-500/35 text-amber-200 border border-purple-300/40'
+                                      : 'text-purple-200/60 hover:text-white'
+                                  }`}
+                                >
+                                  {item.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                     </div>
 
-                    {/* 4 Drawing Tool Icons Box matching Mockup 1 */}
-                    <div className="flex items-center bg-white/[0.04] border border-purple-300/25 rounded-lg p-1 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = drawTool === 'pen' ? 'none' : 'pen';
-                          setDrawTool(next);
-                          showToast(
-                            next === 'pen'
-                              ? 'Đã bật Bút vẽ vàng phát sáng — Vẽ trực tiếp lên tài liệu!'
-                              : 'Đã tắt bút vẽ'
-                          );
-                        }}
-                        title="Bút vẽ tay phát sáng"
-                        className={`p-1.5 rounded-md transition-colors ${
-                          drawTool === 'pen'
-                            ? 'bg-amber-400/25 text-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
-                            : 'text-amber-300/80 hover:bg-white/10'
-                        }`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
+                    {/* Panel Width Switcher + 4 Drawing Tool Icons */}
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex items-center bg-white/[0.04] border border-purple-300/25 rounded-md p-0.5 gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDocPanelSize((prev) =>
+                              prev === 'normal'
+                                ? 'wide'
+                                : prev === 'wide'
+                                ? 'full'
+                                : 'normal'
+                            )
+                          }
+                          title="Đổi độ rộng khung tài liệu (50% / 60% / 100% Toàn khung)"
+                          className="px-1.5 py-0.5 rounded text-[10.5px] font-medium text-cyan-200 hover:bg-white/10 flex items-center gap-1 transition-colors"
+                        >
+                          {docPanelSize === 'full' ? (
+                            <>
+                              <Minimize2 className="w-3 h-3 text-cyan-300" />
+                              <span>Chia đôi</span>
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="w-3 h-3 text-cyan-300" />
+                              <span>
+                                {docPanelSize === 'wide'
+                                  ? 'Toàn khung'
+                                  : 'Mở rộng'}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next =
-                            drawTool === 'highlighter' ? 'none' : 'highlighter';
-                          setDrawTool(next);
-                          showToast(
-                            next === 'highlighter'
-                              ? 'Đã bật Bút Highlight vàng trên tài liệu'
-                              : 'Đã tắt bút Highlight'
-                          );
-                        }}
-                        title="Bút tô sáng (Highlighter)"
-                        className={`p-1.5 rounded-md transition-colors ${
-                          drawTool === 'highlighter'
-                            ? 'bg-amber-400/25 text-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
-                            : 'text-purple-200/70 hover:bg-white/10 hover:text-white'
-                        }`}
-                      >
-                        <Highlighter className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center bg-white/[0.04] border border-purple-300/25 rounded-md p-0.5 gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = drawTool === 'pen' ? 'none' : 'pen';
+                            setDrawTool(next);
+                            showToast(
+                              next === 'pen'
+                                ? 'Đã bật Bút vẽ vàng phát sáng — Vẽ trực tiếp lên tài liệu!'
+                                : 'Đã tắt bút vẽ'
+                            );
+                          }}
+                          title="Bút vẽ tay phát sáng"
+                          className={`p-1 rounded transition-colors ${
+                            drawTool === 'pen'
+                              ? 'bg-amber-400/25 text-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
+                              : 'text-amber-300/80 hover:bg-white/10'
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next =
-                            drawTool === 'calligraphy' ? 'none' : 'calligraphy';
-                          setDrawTool(next);
-                          setShowHandwritingDemo(true);
-                          showToast(
-                            next === 'calligraphy'
-                              ? 'Chế độ viết chữ tay phát sáng (như mẫu Ảnh 1)'
-                              : 'Đã chuyển về chế độ chọn từ điển'
-                          );
-                        }}
-                        title="Viết chữ tay phát sáng"
-                        className={`p-1.5 rounded-md transition-colors ${
-                          drawTool === 'calligraphy'
-                            ? 'bg-amber-400/25 text-amber-300'
-                            : 'text-purple-200/70 hover:bg-white/10 hover:text-white'
-                        }`}
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next =
+                              drawTool === 'highlighter'
+                                ? 'none'
+                                : 'highlighter';
+                            setDrawTool(next);
+                            showToast(
+                              next === 'highlighter'
+                                ? 'Đã bật Bút Highlight vàng trên tài liệu'
+                                : 'Đã tắt bút Highlight'
+                            );
+                          }}
+                          title="Bút tô sáng (Highlighter)"
+                          className={`p-1 rounded transition-colors ${
+                            drawTool === 'highlighter'
+                              ? 'bg-amber-400/25 text-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
+                              : 'text-purple-200/70 hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <Highlighter className="w-3.5 h-3.5" />
+                        </button>
 
-                      <div className="w-[1px] h-4 bg-purple-300/20 mx-0.5" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next =
+                              drawTool === 'calligraphy'
+                                ? 'none'
+                                : 'calligraphy';
+                            setDrawTool(next);
+                            setShowHandwritingDemo(true);
+                            showToast(
+                              next === 'calligraphy'
+                                ? 'Chế độ viết chữ tay phát sáng (như mẫu Ảnh 1)'
+                                : 'Đã chuyển về chế độ chọn từ điển'
+                            );
+                          }}
+                          title="Viết chữ tay phát sáng"
+                          className={`p-1 rounded transition-colors ${
+                            drawTool === 'calligraphy'
+                              ? 'bg-amber-400/25 text-amber-300'
+                              : 'text-purple-200/70 hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={clearDrawCanvas}
-                        title="Xóa toàn bộ nét vẽ tay"
-                        className="p-1.5 rounded-md text-purple-200/70 hover:bg-rose-500/20 hover:text-rose-300 transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        <div className="w-[1px] h-3.5 bg-purple-300/20 mx-0.5" />
+
+                        <button
+                          type="button"
+                          onClick={clearDrawCanvas}
+                          title="Xóa toàn bộ nét vẽ tay"
+                          className="p-1 rounded text-purple-200/70 hover:bg-rose-500/20 hover:text-rose-300 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
                   {/* MAIN STAGE AREA */}
                   <div
-                    className={`relative flex-1 overflow-y-auto custom-scroll pr-2 ${
+                    className={`relative flex-1 min-h-0 overflow-y-auto custom-scroll pr-1 ${
                       layers.blur ? 'blur-mode' : ''
                     }`}
                   >
                     {/* MODE 1: Interactive PDF + Images + Multi-Layer Chinese Transcript + Glowing Gold Highlights */}
                     {studioMode === 'transcript' && (
-                      <div className="space-y-5 pb-8">
-                        {/* ATTACHED PDF DOCUMENTS & IMAGES DISPLAY */}
+                      <div className="space-y-3 pb-3 h-full flex flex-col">
+                        {/* ATTACHED PDF DOCUMENTS & IMAGES DISPLAY — Edge-to-edge & Full Height */}
                         {currentLesson.assets &&
                           currentLesson.assets.length > 0 && (
-                            <div className="space-y-4">
-                              {currentLesson.assets.map((asset) => (
-                                <div
-                                  key={asset.id}
-                                  className="rounded-2xl bg-black/35 border border-purple-300/25 p-3 space-y-2"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      {asset.type === 'pdf' ? (
-                                        <FileText className="w-4 h-4 text-amber-300 shrink-0" />
-                                      ) : (
-                                        <ImageIcon className="w-4 h-4 text-cyan-300 shrink-0" />
-                                      )}
-                                      <span className="text-xs font-medium text-white truncate">
-                                        {asset.name}
-                                      </span>
+                            <div className="space-y-2.5 flex-1 flex flex-col">
+                              {currentLesson.assets.map((asset) => {
+                                const pdfSrc = asset.url.includes('#')
+                                  ? asset.url
+                                  : `${asset.url}#view=FitH&navpanes=0`;
+                                return (
+                                  <div
+                                    key={asset.id}
+                                    className="rounded-xl bg-black/45 border border-purple-300/25 overflow-hidden flex-1 flex flex-col"
+                                  >
+                                    <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-[#120e24]/90 border-b border-purple-300/15">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {asset.type === 'pdf' ? (
+                                          <FileText className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                        ) : (
+                                          <ImageIcon className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                                        )}
+                                        <span className="text-[11.5px] font-medium text-purple-100 truncate">
+                                          {asset.name}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setFullscreenAsset(asset)
+                                          }
+                                          title="Phóng to tài liệu toàn màn hình để đọc rõ hơn"
+                                          className="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 text-[11px] flex items-center gap-1"
+                                        >
+                                          <Maximize2 className="w-2.5 h-2.5" />
+                                          <span>Phóng to</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleRemoveAssetFromCurrentLesson(
+                                              asset.id
+                                            )
+                                          }
+                                          title="Xóa tài liệu này"
+                                          className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 text-[11px] flex items-center gap-1"
+                                        >
+                                          <Trash2 className="w-2.5 h-2.5" />
+                                          <span>Xóa</span>
+                                        </button>
+                                      </div>
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleRemoveAssetFromCurrentLesson(
-                                          asset.id
-                                        )
-                                      }
-                                      title="Xóa tài liệu này"
-                                      className="px-2 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 text-[11px] flex items-center gap-1 shrink-0"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      <span>Xóa</span>
-                                    </button>
-                                  </div>
 
-                                  {asset.type === 'pdf' ? (
-                                    <iframe
-                                      src={asset.url}
-                                      title={asset.name}
-                                      className="w-full h-[360px] rounded-xl border border-purple-300/20 bg-white"
-                                    />
-                                  ) : (
-                                    <img
-                                      src={asset.url}
-                                      alt={asset.name}
-                                      className="w-full max-h-[420px] object-contain rounded-xl border border-purple-300/20 bg-black/50"
-                                    />
-                                  )}
-                                </div>
-                              ))}
+                                    {asset.type === 'pdf' ? (
+                                      <iframe
+                                        src={pdfSrc}
+                                        title={asset.name}
+                                        className={`w-full flex-1 bg-white border-0 ${
+                                          docPanelSize === 'full'
+                                            ? 'h-[calc(100vh-175px)] min-h-[600px]'
+                                            : 'h-[calc(100vh-195px)] min-h-[520px]'
+                                        }`}
+                                      />
+                                    ) : (
+                                      <img
+                                        src={asset.url}
+                                        alt={asset.name}
+                                        onClick={() =>
+                                          setFullscreenAsset(asset)
+                                        }
+                                        title="Nhấn vào ảnh để phóng to toàn màn hình"
+                                        className="w-full max-h-[calc(100vh-195px)] object-contain bg-black/60 cursor-zoom-in"
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
 
@@ -2922,219 +3004,164 @@ export default function App() {
                   </div>
                 </section>
 
-                {/* RIGHT SPLIT PANEL: "note (có định dạng), ảnh, pdf" (Matches Ảnh 1) */}
-                <section className="glass-panel p-5 flex flex-col min-h-0 relative">
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <h2 className="text-[17px] font-semibold text-white leading-snug">
-                      note (có định dạng),
-                      <br />
-                      ảnh, pdf
-                    </h2>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={insertTimestampIntoNote}
-                        title="Chèn mốc thời gian đang phát vào ghi chú"
-                        className="px-2.5 py-1 rounded-lg text-xs font-mono-code bg-cyan-400/15 border border-cyan-400/35 text-cyan-200 hover:bg-cyan-400/25 transition-colors"
-                      >
-                        + [{formatTime(currentTime)}]
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => noteImageInputRef.current?.click()}
-                        className="text-purple-200/70 hover:text-white p-1"
-                        title="Tùy chọn ghi chú"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Formatting Bar: B I U S | 🖼️ đính kèm (Matches Mockup 1) */}
-                  <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-purple-300/25 mb-4">
-                    <button
-                      type="button"
-                      onClick={() => applyRichFormat('bold')}
-                      className="w-7 h-7 rounded-lg hover:bg-white/10 font-bold text-sm text-purple-100"
-                      title="In đậm (Ctrl+B)"
-                    >
-                      B
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyRichFormat('italic')}
-                      className="w-7 h-7 rounded-lg hover:bg-white/10 italic font-serif text-sm text-purple-100"
-                      title="In nghiêng (Ctrl+I)"
-                    >
-                      I
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyRichFormat('underline')}
-                      className="w-7 h-7 rounded-lg hover:bg-white/10 underline text-sm text-purple-100"
-                      title="Gạch chân (Ctrl+U)"
-                    >
-                      U
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyRichFormat('strikeThrough')}
-                      className="w-7 h-7 rounded-lg hover:bg-white/10 line-through text-sm text-purple-100"
-                      title="Gạch ngang chữ"
-                    >
-                      S
-                    </button>
-
-                    <div className="w-[1px] h-4 bg-purple-300/25 mx-2" />
-
-                    <button
-                      type="button"
-                      onClick={() => noteImageInputRef.current?.click()}
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-white/10 text-xs text-purple-200/90 hover:text-white transition-colors"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-purple-300" />
-                      <span>đính kèm</span>
-                    </button>
-                  </div>
-
-                  {/* Editable Rich Text Area + Embedded Thumbnail Preview Box */}
-                  <div className="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto custom-scroll pr-1">
-                    <div
-                      ref={richNoteRef}
-                      contentEditable
-                      suppressContentEditableWarning
-                      onClick={handleRichNoteClick}
-                      onBlur={(e) => {
-                        const html = e.currentTarget.innerHTML;
-                        setLessons((prev) =>
-                          prev.map((l) =>
-                            l.id === currentLesson.id
-                              ? { ...l, noteHtml: html }
-                              : l
-                          )
-                        );
-                      }}
-                      className="text-[14.5px] text-purple-100/90 leading-relaxed space-y-3 focus:outline-none min-h-[140px]"
-                    />
-
-                    {/* Attached Images or Interactive Wireframe Card matching bottom-right of Mockup 1 */}
-                    <div className="mt-3 flex items-end justify-between gap-3">
-                      <div className="flex flex-wrap gap-2">
-                        {noteAttachments.map((att) => (
-                          <div
-                            key={att.id}
-                            className="relative group rounded-lg overflow-hidden border border-purple-300/30 w-24 h-16 bg-black/40"
-                          >
-                            <img
-                              src={att.url}
-                              alt={att.name}
-                              className="w-full h-full object-cover"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNoteAttachments((prev) =>
-                                  prev.filter((x) => x.id !== att.id)
-                                )
-                              }
-                              className="absolute top-1 right-1 w-4 h-4 rounded-full bg-black/70 text-white text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100"
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
+                {/* RIGHT SPLIT PANEL: "note (có định dạng), ảnh, pdf" (Hidden when left doc panel is in full-width mode) */}
+                {docPanelSize !== 'full' && (
+                  <section className="glass-panel p-3.5 flex flex-col min-h-0 relative">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <h2 className="text-[15px] font-semibold text-white leading-snug">
+                        note (có định dạng), ảnh, pdf
+                      </h2>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={insertTimestampIntoNote}
+                          title="Chèn mốc thời gian đang phát vào ghi chú"
+                          className="px-2 py-0.5 rounded-md text-[11px] font-mono-code bg-cyan-400/15 border border-cyan-400/35 text-cyan-200 hover:bg-cyan-400/25 transition-colors"
+                        >
+                          + [{formatTime(currentTime)}]
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => noteImageInputRef.current?.click()}
+                          className="text-purple-200/70 hover:text-white p-1"
+                          title="Tùy chọn ghi chú"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
                       </div>
+                    </div>
 
-                      {/* Wireframe Document/Image Slot from Mockup 1 (Clickable to upload image/PDF) */}
+                    {/* Formatting Bar: B I U S | 🖼️ đính kèm (Matches Mockup 1) */}
+                    <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.04] border border-purple-300/25 mb-2.5">
+                      <button
+                        type="button"
+                        onClick={() => applyRichFormat('bold')}
+                        className="w-6 h-6 rounded hover:bg-white/10 font-bold text-xs text-purple-100"
+                        title="In đậm (Ctrl+B)"
+                      >
+                        B
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyRichFormat('italic')}
+                        className="w-6 h-6 rounded hover:bg-white/10 italic font-serif text-xs text-purple-100"
+                        title="In nghiêng (Ctrl+I)"
+                      >
+                        I
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyRichFormat('underline')}
+                        className="w-6 h-6 rounded hover:bg-white/10 underline text-xs text-purple-100"
+                        title="Gạch chân (Ctrl+U)"
+                      >
+                        U
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyRichFormat('strikeThrough')}
+                        className="w-6 h-6 rounded hover:bg-white/10 line-through text-xs text-purple-100"
+                        title="Gạch ngang chữ"
+                      >
+                        S
+                      </button>
+
+                      <div className="w-[1px] h-3.5 bg-purple-300/25 mx-1.5" />
+
                       <button
                         type="button"
                         onClick={() => noteImageInputRef.current?.click()}
-                        title="Nhấn để đính kèm hình ảnh hoặc sơ đồ tư duy bài học"
-                        className="ml-auto w-36 rounded-xl p-2.5 bg-white/[0.04] border border-purple-300/25 hover:border-cyan-400/50 transition-all text-left shrink-0"
+                        className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/10 text-xs text-purple-200/90 hover:text-white transition-colors"
                       >
-                        <div className="w-12 h-1.5 rounded-full bg-purple-300/30 mb-2" />
-                        <div className="w-full h-12 rounded-md border border-purple-300/25 relative overflow-hidden mb-2 flex items-center justify-center">
-                          <svg
-                            viewBox="0 0 100 50"
-                            className="w-full h-full stroke-purple-300/25"
-                            strokeWidth="1"
-                          >
-                            <line x1="0" y1="0" x2="100" y2="50" />
-                            <line x1="100" y1="0" x2="0" y2="50" />
-                          </svg>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="w-full h-1 rounded-full bg-purple-300/25" />
-                          <div className="w-5/6 h-1 rounded-full bg-purple-300/25" />
-                          <div className="w-4/6 h-1 rounded-full bg-purple-300/25" />
-                        </div>
+                        <ImageIcon className="w-3.5 h-3.5 text-purple-300" />
+                        <span>đính kèm</span>
                       </button>
                     </div>
-                  </div>
-                </section>
-              </div>
 
-              {/* BOTTOM QUICK NOTES STRIP: "note phụ" (Matches Ảnh 1) */}
-              <section className="glass-panel px-5 py-3 shrink-0">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-[16px] font-semibold text-white">
-                    note phụ
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    {showQuickChipInput ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!newChipText.trim()) return;
+                    {/* Editable Rich Text Area + Embedded Thumbnail Preview Box */}
+                    <div className="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto custom-scroll pr-1">
+                      <div
+                        ref={richNoteRef}
+                        contentEditable
+                        suppressContentEditableWarning
+                        onClick={handleRichNoteClick}
+                        onBlur={(e) => {
+                          const html = e.currentTarget.innerHTML;
                           setLessons((prev) =>
                             prev.map((l) =>
                               l.id === currentLesson.id
-                                ? {
-                                    ...l,
-                                    quickChips: [
-                                      newChipText.trim(),
-                                      ...l.quickChips
-                                    ]
-                                  }
+                                ? { ...l, noteHtml: html }
                                 : l
                             )
                           );
-                          setNewChipText('');
-                          setShowQuickChipInput(false);
-                          showToast('Đã lưu thẻ ghi chú nhanh!');
                         }}
-                        className="flex items-center gap-1.5"
-                      >
-                        <input
-                          type="text"
-                          value={newChipText}
-                          onChange={(e) => setNewChipText(e.target.value)}
-                          placeholder="Nhập ghi chú nhanh + Enter..."
-                          autoFocus
-                          className="px-3 py-1 rounded-full text-xs bg-white/10 border border-cyan-400/50 text-white focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          className="text-xs px-2.5 py-1 rounded-full bg-cyan-400/25 text-cyan-200"
-                        >
-                          Lưu
-                        </button>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setShowQuickChipInput(true)}
-                        className="text-xs text-purple-200/75 hover:text-cyan-300 flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Thêm thẻ nhanh</span>
-                      </button>
-                    )}
-                    <MoreHorizontal className="w-4 h-4 text-purple-200/60" />
-                  </div>
-                </div>
+                        className="text-[14px] text-purple-100/90 leading-relaxed space-y-2.5 focus:outline-none min-h-[140px]"
+                      />
 
-                <div className="flex flex-wrap items-center gap-2">
+                      {/* Attached Images or Interactive Wireframe Card matching bottom-right of Mockup 1 */}
+                      <div className="mt-2 flex items-end justify-between gap-2">
+                        <div className="flex flex-wrap gap-2">
+                          {noteAttachments.map((att) => (
+                            <div
+                              key={att.id}
+                              className="relative group rounded-lg overflow-hidden border border-purple-300/30 w-24 h-16 bg-black/40"
+                            >
+                              <img
+                                src={att.url}
+                                alt={att.name}
+                                className="w-full h-full object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNoteAttachments((prev) =>
+                                    prev.filter((x) => x.id !== att.id)
+                                  )
+                                }
+                                className="absolute top-1 right-1 w-4 h-4 rounded-full bg-black/70 text-white text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Wireframe Document/Image Slot from Mockup 1 (Clickable to upload image/PDF) */}
+                        <button
+                          type="button"
+                          onClick={() => noteImageInputRef.current?.click()}
+                          title="Nhấn để đính kèm hình ảnh hoặc sơ đồ tư duy bài học"
+                          className="ml-auto w-28 rounded-xl p-2 bg-white/[0.04] border border-purple-300/25 hover:border-cyan-400/50 transition-all text-left shrink-0"
+                        >
+                          <div className="w-10 h-1 rounded-full bg-purple-300/30 mb-1.5" />
+                          <div className="w-full h-9 rounded border border-purple-300/25 relative overflow-hidden mb-1.5 flex items-center justify-center">
+                            <svg
+                              viewBox="0 0 100 50"
+                              className="w-full h-full stroke-purple-300/25"
+                              strokeWidth="1"
+                            >
+                              <line x1="0" y1="0" x2="100" y2="50" />
+                              <line x1="100" y1="0" x2="0" y2="50" />
+                            </svg>
+                          </div>
+                          <div className="space-y-1">
+                            <div className="w-full h-1 rounded-full bg-purple-300/25" />
+                            <div className="w-4/6 h-1 rounded-full bg-purple-300/25" />
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                )}
+              </div>
+
+              {/* BOTTOM QUICK NOTES STRIP: "note phụ" — Compact single-line strip to maximize document area */}
+              <section className="glass-panel px-3.5 py-1.5 shrink-0 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
+                  <h3 className="text-[13.5px] font-semibold text-white shrink-0">
+                    note phụ
+                  </h3>
+
                   {currentLesson.quickChips.map((chip, idx) => (
                     <button
                       key={`${chip}-${idx}`}
@@ -3147,12 +3174,64 @@ export default function App() {
                           );
                         }
                       }}
-                      className="px-3.5 py-1.5 rounded-xl bg-white/[0.07] hover:bg-purple-500/25 border border-purple-300/20 text-[13px] text-purple-100/90 transition-colors"
+                      className="px-2.5 py-0.5 rounded-lg bg-white/[0.07] hover:bg-purple-500/25 border border-purple-300/20 text-[12px] text-purple-100/90 transition-colors"
                       title="Nhấn để đưa cụm này vào Không gian ghi chú chính"
                     >
                       {chip}
                     </button>
                   ))}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {showQuickChipInput ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!newChipText.trim()) return;
+                        setLessons((prev) =>
+                          prev.map((l) =>
+                            l.id === currentLesson.id
+                              ? {
+                                  ...l,
+                                  quickChips: [
+                                    newChipText.trim(),
+                                    ...l.quickChips
+                                  ]
+                                }
+                              : l
+                          )
+                        );
+                        setNewChipText('');
+                        setShowQuickChipInput(false);
+                        showToast('Đã lưu thẻ ghi chú nhanh!');
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={newChipText}
+                        onChange={(e) => setNewChipText(e.target.value)}
+                        placeholder="Nhập ghi chú nhanh + Enter..."
+                        autoFocus
+                        className="px-2.5 py-0.5 rounded-full text-xs bg-white/10 border border-cyan-400/50 text-white focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="text-xs px-2 py-0.5 rounded-full bg-cyan-400/25 text-cyan-200"
+                      >
+                        Lưu
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickChipInput(true)}
+                      className="text-xs text-purple-200/75 hover:text-cyan-300 flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Thêm thẻ nhanh</span>
+                    </button>
+                  )}
                 </div>
               </section>
             </div>
@@ -4057,6 +4136,56 @@ export default function App() {
                 </kbd>
               </li>
             </ul>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Document Viewer Modal (PDF / Image) */}
+      {fullscreenAsset && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col p-3">
+          <div className="glass-panel-glow flex-1 flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2 bg-[#120e24]/95 border-b border-purple-300/20 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                {fullscreenAsset.type === 'pdf' ? (
+                  <FileText className="w-4 h-4 text-amber-300 shrink-0" />
+                ) : (
+                  <ImageIcon className="w-4 h-4 text-cyan-300 shrink-0" />
+                )}
+                <span className="text-sm font-semibold text-white truncate">
+                  {fullscreenAsset.name}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFullscreenAsset(null)}
+                  className="px-3 py-1 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/20 border border-purple-300/30 text-white flex items-center gap-1.5"
+                >
+                  <Minimize2 className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Thu nhỏ về khung học</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 bg-black/70 flex items-center justify-center overflow-auto">
+              {fullscreenAsset.type === 'pdf' ? (
+                <iframe
+                  src={
+                    fullscreenAsset.url.includes('#')
+                      ? fullscreenAsset.url
+                      : `${fullscreenAsset.url}#view=FitH&navpanes=0`
+                  }
+                  title={fullscreenAsset.name}
+                  className="w-full h-full bg-white border-0"
+                />
+              ) : (
+                <img
+                  src={fullscreenAsset.url}
+                  alt={fullscreenAsset.name}
+                  className="max-w-full max-h-full object-contain"
+                />
+              )}
+            </div>
           </div>
         </div>
       )}
