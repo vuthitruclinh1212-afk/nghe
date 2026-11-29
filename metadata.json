@@ -1,0 +1,6 @@
+{
+  "name": "XingListen (星听) — Luyện Nghe Tiếng Trung Chuyên Sâu",
+  "description": "Ứng dụng luyện nghe tiếng Trung chuyên sâu phong cách Cosmic Glassmorphism với phụ đề đa tầng, chép chính tả, vẽ trực tiếp lên tài liệu, ghi chú đồng bộ mốc thời gian và ôn tập Flashcard SRS.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
