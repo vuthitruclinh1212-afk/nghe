@@ -33,15 +33,21 @@ import {
 } from 'lucide-react';
 import {
   EMPTY_LESSON_PLACEHOLDER,
+  generateAutoPinyin,
   INITIAL_LESSONS,
   INITIAL_VOCAB,
+  LessonAsset,
   LessonItem,
   MINI_DICT,
   parseSrtOrTxtToSentences,
+  segmentChineseText,
+  sentencesToRawTranscript,
   TimelineMark,
+  TranscriptSentence,
   VocabItem
 } from './data/xingListenData';
 import ShadowingWorkspace from './components/ShadowingWorkspace';
+import LessonEditorModal from './components/LessonEditorModal';
 
 type MainView = 'library' | 'studio' | 'vocab';
 type StudioMode = 'transcript' | 'dictation' | 'shadowing';
@@ -145,6 +151,24 @@ export default function App() {
     chars: Array<{ char: string; status: 'ok' | 'wrong' | 'miss' }>;
   } | null>(null);
 
+  // Unified Lesson Create / Edit Modal State
+  const [isLessonEditorOpen, setIsLessonEditorOpen] = useState<boolean>(false);
+  const [editingLessonItem, setEditingLessonItem] =
+    useState<LessonItem | null>(null);
+
+  // Inline Sentence Edit / Add inside Studio Left Panel
+  const [editingSentenceId, setEditingSentenceId] = useState<string | null>(
+    null
+  );
+  const [editSentHanzi, setEditSentHanzi] = useState<string>('');
+  const [editSentPinyin, setEditSentPinyin] = useState<string>('');
+  const [editSentMeaning, setEditSentMeaning] = useState<string>('');
+  const [isAddingSentenceInline, setIsAddingSentenceInline] =
+    useState<boolean>(false);
+  const [newSentHanzi, setNewSentHanzi] = useState<string>('');
+  const [newSentPinyin, setNewSentPinyin] = useState<string>('');
+  const [newSentMeaning, setNewSentMeaning] = useState<string>('');
+
   // Rich Notes & Attachments
   const [noteAttachments, setNoteAttachments] = useState<
     Array<{ id: string; name: string; url: string }>
@@ -202,6 +226,7 @@ export default function App() {
   const isDrawingRef = useRef<boolean>(false);
   const richNoteRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const studioQuickAssetInputRef = useRef<HTMLInputElement | null>(null);
   const noteImageInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -465,30 +490,125 @@ export default function App() {
     }
   };
 
-  // Real File Upload (MP3 / WAV / SRT / TXT)
-  const handleFilesAdded = async (fileList: FileList | null) => {
+  const openCreateLessonModal = () => {
+    setEditingLessonItem(null);
+    setIsLessonEditorOpen(true);
+  };
+
+  const openEditLessonModal = (lesson: LessonItem) => {
+    if (lesson.id === 'empty') {
+      openCreateLessonModal();
+      return;
+    }
+    setEditingLessonItem(lesson);
+    setIsLessonEditorOpen(true);
+  };
+
+  const handleSaveLessonFromModal = (
+    savedLesson: LessonItem,
+    decodedPeaks?: number[]
+  ) => {
+    if (decodedPeaks && decodedPeaks.length > 0) {
+      setWaveformPeaks(decodedPeaks);
+    }
+    setLessons((prev) => {
+      const exists = prev.some((l) => l.id === savedLesson.id);
+      if (exists) {
+        return prev.map((l) => (l.id === savedLesson.id ? savedLesson : l));
+      }
+      return [savedLesson, ...prev];
+    });
+    setCurrentLessonId(savedLesson.id);
+    setIsLessonEditorOpen(false);
+    setEditingLessonItem(null);
+    setActiveView('studio');
+    showToast(
+      editingLessonItem
+        ? `Đã cập nhật bài học "${savedLesson.title}"!`
+        : `Đã tạo bài học "${savedLesson.title}" và mở không gian học!`
+    );
+  };
+
+  // Real Multi-File Upload (MP3 / WAV + PDF + Image + SRT / TXT simultaneously)
+  const handleFilesAdded = async (
+    fileList: FileList | null,
+    attachToCurrent = false
+  ) => {
     if (!fileList || fileList.length === 0) return;
     const files = Array.from(fileList);
 
     const audioFile = files.find(
       (f) =>
         f.type.startsWith('audio/') ||
-        /\.(mp3|wav|m4a|ogg)$/i.test(f.name)
+        /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)
     );
-    const subFile = files.find((f) => /\.(srt|txt)$/i.test(f.name));
+    const subFiles = files.filter((f) => /\.(srt|txt|vtt)$/i.test(f.name));
+    const pdfAndImgFiles = files.filter(
+      (f) =>
+        f.type === 'application/pdf' ||
+        f.type.startsWith('image/') ||
+        /\.(pdf|png|jpg|jpeg|webp|gif)$/i.test(f.name)
+    );
 
-    let parsedSentences = currentLesson.sentences;
-    if (subFile) {
-      const text = await subFile.text();
-      parsedSentences = parseSrtOrTxtToSentences(text);
+    const newAssets: LessonAsset[] = pdfAndImgFiles.map((f) => {
+      const isPdf =
+        f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+      return {
+        id: `${isPdf ? 'pdf' : 'img'}-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 7)}`,
+        type: isPdf ? 'pdf' : 'image',
+        name: f.name,
+        url: URL.createObjectURL(f)
+      };
+    });
+
+    let combinedRawText = '';
+    for (const sf of subFiles) {
+      const t = await sf.text();
+      if (t.trim()) {
+        combinedRawText = combinedRawText
+          ? `${combinedRawText}\n${t.trim()}`
+          : t.trim();
+      }
+    }
+    const parsedSentences = combinedRawText
+      ? parseSrtOrTxtToSentences(combinedRawText)
+      : [];
+
+    // If attaching directly to the currently open lesson in Studio (and no new audio file, or user clicked + Thêm nhanh in Studio)
+    if (
+      attachToCurrent &&
+      currentLesson.id !== 'empty' &&
+      !audioFile
+    ) {
+      setLessons((prev) =>
+        prev.map((l) => {
+          if (l.id !== currentLesson.id) return l;
+          const updatedAssets = [...(l.assets || []), ...newAssets];
+          const updatedSentences =
+            parsedSentences.length > 0
+              ? [...l.sentences, ...parsedSentences]
+              : l.sentences;
+          return {
+            ...l,
+            assets: updatedAssets,
+            sentences: updatedSentences,
+            rawTranscript: sentencesToRawTranscript(updatedSentences)
+          };
+        })
+      );
+      showToast('Đã thêm tài liệu vào bài học đang mở!');
+      return;
     }
 
-    if (audioFile) {
-      const url = URL.createObjectURL(audioFile);
-      const newId = `lesson-${Date.now()}`;
-      let decodedDuration = 180;
+    // Create a brand new lesson with all uploaded files (MP3 + PDF + Images + SRT/TXT)
+    let audioUrl: string | null = null;
+    let decodedDuration = Math.max(60, parsedSentences.length * 7);
 
-      // Decode real waveform peaks with Web Audio API
+    if (audioFile) {
+      audioUrl = URL.createObjectURL(audioFile);
+      decodedDuration = 180;
       try {
         const AudioCtx =
           window.AudioContext ||
@@ -512,42 +632,185 @@ export default function App() {
             peaks.push(Math.max(0.12, max));
           }
           setWaveformPeaks(peaks);
+          await tempCtx.close();
         }
       } catch {
         // fallback waveform peaks if browser codec fails
       }
+    }
 
+    const baseName = (
+      audioFile?.name ||
+      pdfAndImgFiles[0]?.name ||
+      subFiles[0]?.name ||
+      'Bài học mới'
+    ).replace(/\.[^.]+$/, '');
+
+    const pdfCount = newAssets.filter((a) => a.type === 'pdf').length;
+    const imgCount = newAssets.filter((a) => a.type === 'image').length;
+    const autoTags: Array<{ label: string; color: 'gold' | 'cyan' | 'pink' }> =
+      [];
+    if (audioUrl) autoTags.push({ label: 'MP3', color: 'cyan' });
+    if (pdfCount > 0) autoTags.push({ label: `${pdfCount} PDF`, color: 'gold' });
+    if (imgCount > 0) autoTags.push({ label: `${imgCount} Ảnh`, color: 'gold' });
+    if (parsedSentences.length > 0) {
+      autoTags.push({
+        label: `${parsedSentences.length} câu văn bản`,
+        color: 'cyan'
+      });
+    }
+
+    const newId = `lesson-${Date.now()}`;
+    const newLesson: LessonItem = {
+      id: newId,
+      title: baseName,
+      folder: selectedFolder === 'all' ? 'hsk3-1-5' : selectedFolder,
+      source: audioUrl ? 'MP3' : newAssets.length > 0 ? 'VIDEO' : 'SRT',
+      tags: autoTags,
+      status: 'unheard',
+      progress: 0,
+      duration: decodedDuration,
+      dateAdded: 'Vừa thêm',
+      isRecent: true,
+      audioUrl,
+      audioFileName: audioFile?.name || '',
+      assets: newAssets,
+      rawTranscript: combinedRawText,
+      marks: [],
+      sentences: parsedSentences,
+      noteHtml: '',
+      quickChips: []
+    };
+
+    setLessons((prev) => [newLesson, ...prev]);
+    setCurrentLessonId(newId);
+    setCurrentTime(0);
+    setActiveView('studio');
+    showToast(`Đã thêm bài học "${newLesson.title}" và mở không gian học!`);
+  };
+
+  const handleRemoveAssetFromCurrentLesson = (assetId: string) => {
+    setLessons((prev) =>
+      prev.map((l) => {
+        if (l.id !== currentLesson.id) return l;
+        const nextAssets = (l.assets || []).filter((a) => a.id !== assetId);
+        return { ...l, assets: nextAssets };
+      })
+    );
+    showToast('Đã xóa tệp đính kèm khỏi bài học.');
+  };
+
+  const handleDeleteSentenceFromCurrentLesson = (sentenceId: string) => {
+    setLessons((prev) =>
+      prev.map((l) => {
+        if (l.id !== currentLesson.id) return l;
+        const nextSentences = l.sentences.filter((s) => s.id !== sentenceId);
+        return {
+          ...l,
+          sentences: nextSentences,
+          rawTranscript: sentencesToRawTranscript(nextSentences)
+        };
+      })
+    );
+    showToast('Đã xóa câu văn bản khỏi bài học.');
+  };
+
+  const handleSaveEditedSentenceInline = (sentenceId: string) => {
+    if (!editSentHanzi.trim()) return;
+    const tokens = segmentChineseText(editSentHanzi.trim());
+    const finalPinyin =
+      editSentPinyin.trim() || generateAutoPinyin(tokens);
+    setLessons((prev) =>
+      prev.map((l) => {
+        if (l.id !== currentLesson.id) return l;
+        const nextSentences = l.sentences.map((s) =>
+          s.id === sentenceId
+            ? {
+                ...s,
+                tokens,
+                pinyin: finalPinyin,
+                meaning: editSentMeaning.trim()
+              }
+            : s
+        );
+        return {
+          ...l,
+          sentences: nextSentences,
+          rawTranscript: sentencesToRawTranscript(nextSentences)
+        };
+      })
+    );
+    setEditingSentenceId(null);
+    showToast('Đã lưu chỉnh sửa câu văn bản.');
+  };
+
+  const handleAddSentenceInline = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSentHanzi.trim()) return;
+    const tokens = segmentChineseText(newSentHanzi.trim());
+    const finalPinyin =
+      newSentPinyin.trim() || generateAutoPinyin(tokens);
+
+    if (currentLesson.id === 'empty') {
+      // Create a new lesson if none exists yet
+      const newSent: TranscriptSentence = {
+        id: `sent-${Date.now()}`,
+        start: 0,
+        end: 7,
+        tokens,
+        pinyin: finalPinyin,
+        meaning: newSentMeaning.trim()
+      };
       const newLesson: LessonItem = {
-        id: newId,
-        title: audioFile.name.replace(/\.[^.]+$/, ''),
+        id: `lesson-${Date.now()}`,
+        title: 'Bài học mới',
         folder: 'hsk3-1-5',
-        source: 'MP3',
-        tags: [],
+        source: 'SRT',
+        tags: [{ label: '1 câu văn bản', color: 'cyan' }],
         status: 'unheard',
         progress: 0,
-        duration: decodedDuration,
+        duration: 60,
         dateAdded: 'Vừa thêm',
         isRecent: true,
-        audioUrl: url,
+        audioUrl: null,
+        assets: [],
         marks: [],
-        sentences: subFile ? parsedSentences : [],
+        sentences: [newSent],
+        rawTranscript: sentencesToRawTranscript([newSent]),
         noteHtml: '',
         quickChips: []
       };
-
       setLessons((prev) => [newLesson, ...prev]);
-      setCurrentLessonId(newId);
-      setCurrentTime(0);
-      showToast(`Đã tải lên bài nghe "${newLesson.title}" thành công!`);
-    } else if (subFile) {
-      // Attach SRT/TXT to current lesson
+      setCurrentLessonId(newLesson.id);
+    } else {
+      const lastEnd =
+        currentLesson.sentences[currentLesson.sentences.length - 1]?.end || 0;
+      const newSent: TranscriptSentence = {
+        id: `sent-${Date.now()}`,
+        start: lastEnd,
+        end: lastEnd + 7,
+        tokens,
+        pinyin: finalPinyin,
+        meaning: newSentMeaning.trim()
+      };
       setLessons((prev) =>
-        prev.map((l) =>
-          l.id === currentLesson.id ? { ...l, sentences: parsedSentences } : l
-        )
+        prev.map((l) => {
+          if (l.id !== currentLesson.id) return l;
+          const nextSentences = [...l.sentences, newSent];
+          return {
+            ...l,
+            sentences: nextSentences,
+            rawTranscript: sentencesToRawTranscript(nextSentences)
+          };
+        })
       );
-      showToast(`Đã đồng bộ phụ đề "${subFile.name}" vào bài đang mở!`);
     }
+
+    setNewSentHanzi('');
+    setNewSentPinyin('');
+    setNewSentMeaning('');
+    setIsAddingSentenceInline(false);
+    showToast('Đã thêm câu văn bản mới vào bài học!');
   };
 
   // Word Lookup Popover
@@ -930,10 +1193,24 @@ export default function App() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*,.mp3,.wav,.srt,.txt"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.pdf,image/*,.srt,.txt"
         multiple
         className="hidden"
-        onChange={(e) => handleFilesAdded(e.target.files)}
+        onChange={(e) => {
+          handleFilesAdded(e.target.files, false);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={studioQuickAssetInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.pdf,image/*,.srt,.txt"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          handleFilesAdded(e.target.files, true);
+          e.target.value = '';
+        }}
       />
       <input
         ref={noteImageInputRef}
@@ -1289,7 +1566,7 @@ export default function App() {
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[240px_1fr_260px] gap-3">
               {/* LEFT PANE: + Thêm tệp & Folder Tree */}
               <aside className="glass-panel p-3.5 flex flex-col min-h-0">
-                {/* Upload / Drag-and-Drop Card */}
+                {/* Upload / Multi-Asset Creation Card */}
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1299,9 +1576,9 @@ export default function App() {
                   onDrop={(e) => {
                     e.preventDefault();
                     setIsDraggingFile(false);
-                    handleFilesAdded(e.dataTransfer.files);
+                    handleFilesAdded(e.dataTransfer.files, false);
                   }}
-                  className={`rounded-xl p-3 text-center border transition-all mb-4 ${
+                  className={`rounded-xl p-3 text-center border transition-all mb-4 space-y-1.5 ${
                     isDraggingFile
                       ? 'border-cyan-400 bg-cyan-400/20 shadow-[0_0_20px_rgba(34,211,238,0.3)]'
                       : 'border-purple-400/40 bg-gradient-to-b from-purple-500/20 to-purple-900/20 hover:border-purple-300/70'
@@ -1309,21 +1586,22 @@ export default function App() {
                 >
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-1.5 px-3 rounded-lg font-medium text-sm text-white flex items-center justify-center gap-1.5"
+                    onClick={openCreateLessonModal}
+                    className="w-full py-1.5 px-3 rounded-lg font-semibold text-xs bg-gradient-to-r from-purple-500/45 to-cyan-400/35 border border-cyan-400/45 text-white hover:brightness-110 flex items-center justify-center gap-1.5"
                   >
-                    <Plus className="w-4 h-4 text-purple-200" />
-                    <span>Thêm tệp</span>
+                    <Plus className="w-4 h-4 text-cyan-200" />
+                    <span>Thêm bài (MP3, PDF, Ảnh, Chữ)</span>
                   </button>
-                  <p className="text-[11px] text-purple-200/70 mt-0.5 leading-snug">
-                    Kéo thả file MP3 hoặc{' '}
+                  <p className="text-[11px] text-purple-200/75 leading-snug">
+                    Hoặc{' '}
                     <button
                       type="button"
-                      onClick={() => setIsImportLinkModalOpen(true)}
-                      className="underline text-cyan-300 hover:text-cyan-200"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="underline text-cyan-300 hover:text-cyan-200 font-medium"
                     >
-                      link Video
-                    </button>
+                      chọn nhanh nhiều tệp
+                    </button>{' '}
+                    từ máy
                   </p>
                 </div>
 
@@ -1460,6 +1738,13 @@ export default function App() {
                       )}
                       <button
                         type="button"
+                        onClick={openCreateLessonModal}
+                        className="px-3 py-1 rounded-full text-xs font-medium bg-white/10 hover:bg-white/15 border border-purple-300/30 text-purple-100 transition-all"
+                      >
+                        + Tạo bài học mới
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setActiveView('studio')}
                         className="px-3 py-1 rounded-full text-xs font-medium bg-gradient-to-r from-purple-500/35 to-cyan-400/25 border border-cyan-400/40 text-white hover:brightness-110 transition-all"
                       >
@@ -1476,24 +1761,25 @@ export default function App() {
                           Chưa có bài nghe nào trong thư viện
                         </h3>
                         <p className="text-xs text-purple-200/70 max-w-md mx-auto leading-relaxed">
-                          Tất cả bài mẫu đã được xóa. Hãy tải lên tệp MP3 / WAV kèm phụ đề SRT / TXT từ máy tính hoặc nhập văn bản tiếng Trung để bắt đầu học.
+                          Bạn có thể thêm cùng lúc tệp âm thanh MP3, đề PDF, hình ảnh và văn bản tiếng Trung. Thêm xong vẫn có thể chỉnh sửa, xóa hoặc thêm bớt bất cứ lúc nào.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                         <button
                           type="button"
-                          onClick={() => fileInputRef.current?.click()}
+                          onClick={openCreateLessonModal}
                           className="px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500/45 to-cyan-400/35 border border-cyan-400/50 text-white hover:brightness-110 flex items-center gap-1.5"
                         >
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>+ Tải tệp MP3 / SRT từ máy</span>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>+ Tạo bài học (MP3 + PDF + Ảnh + Văn bản)</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => setIsImportLinkModalOpen(true)}
-                          className="px-4 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 border border-purple-300/25 text-purple-100"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="px-4 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 border border-purple-300/25 text-purple-100 flex items-center gap-1.5"
                         >
-                          + Dán Link Video / Văn bản
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Chọn nhanh nhiều tệp từ máy</span>
                         </button>
                       </div>
                     </div>
@@ -1505,13 +1791,16 @@ export default function App() {
                           : filteredLessons.slice(0, 4)
                         ).map((lesson) => {
                           const isSelected = lesson.id === currentLesson.id;
+                          const pdfCount = (lesson.assets || []).filter(
+                            (a) => a.type === 'pdf'
+                          ).length;
+                          const imgCount = (lesson.assets || []).filter(
+                            (a) => a.type === 'image'
+                          ).length;
                           return (
                             <div
                               key={lesson.id}
                               onClick={() =>
-                                handleSelectLesson(lesson.id, false)
-                              }
-                              onDoubleClick={() =>
                                 handleSelectLesson(lesson.id, true)
                               }
                               role="button"
@@ -1527,49 +1816,91 @@ export default function App() {
                               }`}
                             >
                               <div className="flex items-start gap-3">
-                                <div className="w-11 h-12 rounded-xl bg-white/[0.05] border border-purple-300/25 flex flex-col items-center justify-center shrink-0 text-purple-200/80 group-hover:border-cyan-400/50 group-hover:text-cyan-300 transition-colors">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSelectLesson(lesson.id, true);
+                                  }}
+                                  title="Nhấn để mở bài học này ngay"
+                                  className="w-11 h-12 rounded-xl bg-white/[0.06] hover:bg-cyan-400/20 border border-purple-300/25 hover:border-cyan-400/60 flex flex-col items-center justify-center shrink-0 text-purple-200/90 hover:text-cyan-300 transition-colors"
+                                >
                                   <Music className="w-4 h-4 mb-0.5" />
                                   <span className="text-[9px] font-mono-code font-semibold tracking-wider">
                                     {lesson.source}
                                   </span>
-                                </div>
+                                </button>
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center justify-between gap-2">
                                     <h3 className="text-[14px] font-semibold text-white truncate">
                                       {lesson.title}
                                     </h3>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setLessons((prev) =>
-                                          prev.filter((x) => x.id !== lesson.id)
-                                        );
-                                        showToast(
-                                          `Đã xóa bài nghe "${lesson.title}"`
-                                        );
-                                      }}
-                                      title="Xóa bài nghe này"
-                                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-500/20 text-purple-200/60 hover:text-rose-300 transition-all shrink-0"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
+
+                                    {/* Always-visible action buttons: Mở học | Sửa | Xóa */}
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleSelectLesson(lesson.id, true);
+                                        }}
+                                        className="px-2 py-1 rounded-lg bg-cyan-400/20 hover:bg-cyan-400/35 border border-cyan-400/40 text-cyan-200 text-[11px] font-medium transition-colors"
+                                      >
+                                        Mở học
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openEditLessonModal(lesson);
+                                        }}
+                                        title="Sửa / Thêm bớt MP3, PDF, Ảnh, Văn bản"
+                                        className="px-2 py-1 rounded-lg bg-purple-500/25 hover:bg-purple-500/40 border border-purple-300/35 text-purple-100 text-[11px] font-medium transition-colors"
+                                      >
+                                        Sửa
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setLessons((prev) =>
+                                            prev.filter((x) => x.id !== lesson.id)
+                                          );
+                                          showToast(
+                                            `Đã xóa bài nghe "${lesson.title}"`
+                                          );
+                                        }}
+                                        title="Xóa bài nghe này"
+                                        className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition-colors"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
                                   </div>
 
+                                  {/* Asset Summary Badges */}
                                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                    {lesson.tags.map((tag, i) => (
-                                      <span
-                                        key={i}
-                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                                          tag.color === 'gold'
-                                            ? 'bg-amber-500/25 text-amber-200 border border-amber-400/35 shadow-[0_0_10px_rgba(251,191,36,0.15)]'
-                                            : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/35 shadow-[0_0_10px_rgba(34,211,238,0.15)]'
-                                        }`}
-                                      >
-                                        {tag.label}
+                                    {lesson.audioUrl && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">
+                                        Có MP3
                                       </span>
-                                    ))}
+                                    )}
+                                    {pdfCount > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/25 text-amber-200 border border-amber-400/35">
+                                        {pdfCount} PDF
+                                      </span>
+                                    )}
+                                    {imgCount > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/25 text-amber-200 border border-amber-400/35">
+                                        {imgCount} Ảnh
+                                      </span>
+                                    )}
+                                    {lesson.sentences.length > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-purple-500/25 text-purple-200 border border-purple-400/35">
+                                        {lesson.sentences.length} câu chữ
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -1596,25 +1927,32 @@ export default function App() {
                         <h2 className="editorial-heading text-[22px] text-white">
                           Thư viện bài nghe
                         </h2>
-                        <span className="text-xs text-purple-200/60">
-                          Nhấp đúp vào bài bất kỳ để mở Không gian luyện nghe
+                        <span className="text-xs text-purple-200/70">
+                          Nhấp vào bài bất kỳ để mở học ngay, hoặc nhấn "Sửa" để thêm bớt MP3/PDF/Ảnh/Văn bản
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {libraryLessons.map((lesson) => {
                           const isSelected = lesson.id === currentLesson.id;
+                          const pdfCount = (lesson.assets || []).filter(
+                            (a) => a.type === 'pdf'
+                          ).length;
+                          const imgCount = (lesson.assets || []).filter(
+                            (a) => a.type === 'image'
+                          ).length;
                           return (
                             <div
                               key={`lib-${lesson.id}`}
                               onClick={() =>
-                                handleSelectLesson(lesson.id, false)
-                              }
-                              onDoubleClick={() =>
                                 handleSelectLesson(lesson.id, true)
                               }
                               role="button"
                               tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter')
+                                  handleSelectLesson(lesson.id, true);
+                              }}
                               className={`group rounded-2xl p-3.5 transition-all cursor-pointer border text-left flex flex-col justify-between gap-2.5 ${
                                 isSelected
                                   ? 'bg-[#261e4b]/85 border-cyan-400/55 shadow-[0_0_20px_rgba(34,211,238,0.2)]'
@@ -1622,12 +1960,20 @@ export default function App() {
                               }`}
                             >
                               <div className="flex items-start gap-3">
-                                <div className="w-11 h-12 rounded-xl bg-white/[0.05] border border-purple-300/25 flex flex-col items-center justify-center shrink-0 text-purple-200/80">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSelectLesson(lesson.id, true);
+                                  }}
+                                  title="Nhấn để mở bài học này ngay"
+                                  className="w-11 h-12 rounded-xl bg-white/[0.06] hover:bg-cyan-400/20 border border-purple-300/25 hover:border-cyan-400/60 flex flex-col items-center justify-center shrink-0 text-purple-200/90 hover:text-cyan-300 transition-colors"
+                                >
                                   <Music className="w-4 h-4 mb-0.5" />
                                   <span className="text-[9px] font-mono-code font-semibold">
                                     {lesson.source}
                                   </span>
-                                </div>
+                                </button>
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center justify-between gap-1">
@@ -1641,9 +1987,20 @@ export default function App() {
                                           e.stopPropagation();
                                           handleSelectLesson(lesson.id, true);
                                         }}
-                                        className="opacity-0 group-hover:opacity-100 px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 text-[10px] font-medium transition-opacity"
+                                        className="px-2 py-1 rounded-lg bg-cyan-400/20 hover:bg-cyan-400/35 border border-cyan-400/40 text-cyan-200 text-[11px] font-medium transition-colors"
                                       >
-                                        Học ngay
+                                        Mở học
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openEditLessonModal(lesson);
+                                        }}
+                                        title="Sửa / Thêm bớt MP3, PDF, Ảnh, Văn bản"
+                                        className="px-2 py-1 rounded-lg bg-purple-500/25 hover:bg-purple-500/40 border border-purple-300/35 text-purple-100 text-[11px] font-medium transition-colors"
+                                      >
+                                        Sửa
                                       </button>
                                       <button
                                         type="button"
@@ -1659,7 +2016,7 @@ export default function App() {
                                           );
                                         }}
                                         title="Xóa bài nghe này"
-                                        className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-500/20 text-purple-200/60 hover:text-rose-300 transition-all"
+                                        className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition-colors"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -1667,18 +2024,26 @@ export default function App() {
                                   </div>
 
                                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                    {lesson.tags.map((tag, i) => (
-                                      <span
-                                        key={i}
-                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                                          tag.color === 'gold'
-                                            ? 'bg-amber-500/25 text-amber-200 border border-amber-400/35'
-                                            : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/35'
-                                        }`}
-                                      >
-                                        {tag.label}
+                                    {lesson.audioUrl && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">
+                                        Có MP3
                                       </span>
-                                    ))}
+                                    )}
+                                    {pdfCount > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/25 text-amber-200 border border-amber-400/35">
+                                        {pdfCount} PDF
+                                      </span>
+                                    )}
+                                    {imgCount > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/25 text-amber-200 border border-amber-400/35">
+                                        {imgCount} Ảnh
+                                      </span>
+                                    )}
+                                    {lesson.sentences.length > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-purple-500/25 text-purple-200 border border-purple-400/35">
+                                        {lesson.sentences.length} câu chữ
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -1786,14 +2151,24 @@ export default function App() {
             <div className="flex-1 min-h-0 flex flex-col gap-2.5">
               {/* CENTER SPLIT-SCREEN (Left: pdf, đề, ảnh | Right: note (có định dạng), ảnh, pdf) */}
               <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {/* LEFT SPLIT PANEL: Interactive Transcript, Canvas Drawing, Dictation & Shadowing */}
+                {/* LEFT SPLIT PANEL: Interactive PDF/Images/Transcript, Canvas Drawing, Dictation & Shadowing */}
                 <section className="glass-panel p-5 flex flex-col min-h-0 relative overflow-hidden">
-                  {/* Top Toolbar: "pdf, đề, ảnh" + Layer Toggles + 4 Drawing Icons in Pill Box */}
-                  <div className="flex items-center justify-between gap-2 mb-4 z-10">
-                    <div className="flex items-center gap-3 flex-wrap">
+                  {/* Top Toolbar: "pdf, đề, ảnh" + Layer Toggles + Add/Edit Button + 4 Drawing Icons */}
+                  <div className="flex items-center justify-between gap-2 mb-4 z-10 flex-wrap">
+                    <div className="flex items-center gap-2.5 flex-wrap">
                       <h2 className="text-[17px] font-semibold text-white tracking-tight">
                         pdf, đề, ảnh
                       </h2>
+
+                      <button
+                        type="button"
+                        onClick={() => openEditLessonModal(currentLesson)}
+                        title="Thêm hoặc sửa tệp MP3, PDF, Hình ảnh và Văn bản của bài này"
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-400/20 hover:bg-cyan-400/30 border border-cyan-400/45 text-cyan-200 flex items-center gap-1 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Sửa / Thêm bớt tệp</span>
+                      </button>
 
                       {studioMode === 'transcript' && (
                         <div className="flex items-center gap-1 bg-white/[0.04] p-0.5 rounded-lg border border-purple-300/20">
@@ -1917,94 +2292,347 @@ export default function App() {
                       layers.blur ? 'blur-mode' : ''
                     }`}
                   >
-                    {/* MODE 1: Interactive Multi-Layer Chinese Transcript + Glowing Gold Highlights (Matches Ảnh 1) */}
+                    {/* MODE 1: Interactive PDF + Images + Multi-Layer Chinese Transcript + Glowing Gold Highlights */}
                     {studioMode === 'transcript' && (
-                      <div className="space-y-6 pb-8">
-                        {currentLesson.sentences.length === 0 ? (
+                      <div className="space-y-5 pb-8">
+                        {/* ATTACHED PDF DOCUMENTS & IMAGES DISPLAY */}
+                        {currentLesson.assets &&
+                          currentLesson.assets.length > 0 && (
+                            <div className="space-y-4">
+                              {currentLesson.assets.map((asset) => (
+                                <div
+                                  key={asset.id}
+                                  className="rounded-2xl bg-black/35 border border-purple-300/25 p-3 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      {asset.type === 'pdf' ? (
+                                        <FileText className="w-4 h-4 text-amber-300 shrink-0" />
+                                      ) : (
+                                        <ImageIcon className="w-4 h-4 text-cyan-300 shrink-0" />
+                                      )}
+                                      <span className="text-xs font-medium text-white truncate">
+                                        {asset.name}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleRemoveAssetFromCurrentLesson(
+                                          asset.id
+                                        )
+                                      }
+                                      title="Xóa tệp này khỏi bài học"
+                                      className="px-2 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 text-[11px] flex items-center gap-1 shrink-0"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>Xóa</span>
+                                    </button>
+                                  </div>
+
+                                  {asset.type === 'pdf' ? (
+                                    <iframe
+                                      src={asset.url}
+                                      title={asset.name}
+                                      className="w-full h-[360px] rounded-xl border border-purple-300/20 bg-white"
+                                    />
+                                  ) : (
+                                    <img
+                                      src={asset.url}
+                                      alt={asset.name}
+                                      className="w-full max-h-[420px] object-contain rounded-xl border border-purple-300/20 bg-black/50"
+                                    />
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                        {/* EMPTY STATE WHEN NEITHER ASSETS NOR SENTENCES EXIST */}
+                        {(!currentLesson.assets ||
+                          currentLesson.assets.length === 0) &&
+                        currentLesson.sentences.length === 0 ? (
                           <div className="rounded-2xl border border-dashed border-purple-300/30 bg-white/[0.03] p-6 text-center space-y-3">
                             <p className="text-sm font-medium text-white">
-                              Chưa có bài nghe hoặc phụ đề đang mở
+                              Bài học này chưa có đề PDF, hình ảnh hoặc phụ đề văn bản
                             </p>
                             <p className="text-xs text-purple-200/70">
-                              Hãy tải lên tệp MP3 / SRT từ máy hoặc dán văn bản tiếng Trung để hiển thị phụ đề tương tác.
+                              Bạn có thể thêm cùng lúc file MP3, PDF, Ảnh và Văn bản tiếng Trung, hoặc thêm từng câu trực tiếp bên dưới.
                             </p>
-                            <div className="flex justify-center gap-2 pt-1">
+                            <div className="flex flex-wrap justify-center gap-2 pt-1">
                               <button
                                 type="button"
-                                onClick={() => fileInputRef.current?.click()}
-                                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500/40 to-cyan-400/30 border border-cyan-400/45 text-white"
+                                onClick={() =>
+                                  openEditLessonModal(currentLesson)
+                                }
+                                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500/45 to-cyan-400/35 border border-cyan-400/50 text-white"
                               >
-                                + Tải tệp MP3 / SRT
+                                + Thêm MP3 / PDF / Ảnh / Văn bản
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setIsImportLinkModalOpen(true)}
-                                className="px-3.5 py-1.5 rounded-xl text-xs bg-white/10 text-purple-100"
+                                onClick={() =>
+                                  studioQuickAssetInputRef.current?.click()
+                                }
+                                className="px-3.5 py-1.5 rounded-xl text-xs bg-white/10 hover:bg-white/15 text-purple-100"
                               >
-                                + Nhập văn bản
+                                + Đính kèm nhanh PDF / Ảnh
                               </button>
                             </div>
                           </div>
                         ) : (
-                          currentLesson.sentences.map((sent, sIdx) => {
-                            const isActive =
-                              currentTime >= sent.start &&
-                              currentTime < sent.end;
-                            return (
-                              <div
-                                key={sent.id}
-                                className={`sentence-card rounded-xl p-2.5 -mx-2.5 transition-all ${
-                                  isActive
-                                    ? 'bg-purple-500/15 border border-purple-300/35'
-                                    : 'hover:bg-white/[0.03]'
-                                }`}
-                              >
-                                {layers.hanzi && (
-                                  <div className="hanzi-line font-cn text-[24px] md:text-[26px] font-medium leading-[1.55] tracking-wide text-white flex flex-wrap items-baseline gap-y-1">
-                                    {sent.tokens.map((token, tIdx) => (
-                                      <span
-                                        key={tIdx}
-                                        onClick={(e) =>
-                                          handleWordClick(token, e)
+                          /* TRANSCRIPT SENTENCES WITH INLINE EDIT & DELETE */
+                          <div className="space-y-4">
+                            {currentLesson.sentences.map((sent) => {
+                              const isActive =
+                                currentTime >= sent.start &&
+                                currentTime < sent.end;
+                              const isEditingThis =
+                                editingSentenceId === sent.id;
+
+                              if (isEditingThis) {
+                                return (
+                                  <div
+                                    key={sent.id}
+                                    className="rounded-xl p-3 bg-purple-900/40 border border-cyan-400/50 space-y-2.5"
+                                  >
+                                    <div>
+                                      <label className="block text-[11px] text-purple-200/80 mb-1">
+                                        Chữ Hán:
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={editSentHanzi}
+                                        onChange={(e) =>
+                                          setEditSentHanzi(e.target.value)
                                         }
-                                        className="cursor-pointer rounded px-0.5 transition-all hover:bg-amber-400/25 hover:text-amber-200"
-                                        title="Nhấn để tra từ điển & phát âm"
+                                        className="w-full rounded-lg bg-black/50 border border-purple-300/30 px-3 py-1.5 font-cn text-base text-white focus:outline-none focus:border-cyan-400"
+                                      />
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      <div>
+                                        <label className="block text-[11px] text-purple-200/80 mb-1">
+                                          Pinyin (để trống sẽ tự tạo):
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editSentPinyin}
+                                          onChange={(e) =>
+                                            setEditSentPinyin(e.target.value)
+                                          }
+                                          className="w-full rounded-lg bg-black/50 border border-purple-300/30 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[11px] text-purple-200/80 mb-1">
+                                          Nghĩa tiếng Việt:
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editSentMeaning}
+                                          onChange={(e) =>
+                                            setEditSentMeaning(e.target.value)
+                                          }
+                                          className="w-full rounded-lg bg-black/50 border border-purple-300/30 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                                        />
+                                      </div>
+                                    </div>
+                                    <div className="flex justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditingSentenceId(null)
+                                        }
+                                        className="px-3 py-1 rounded-lg text-xs bg-white/10 text-purple-200"
                                       >
-                                        {token}
-                                      </span>
-                                    ))}
-
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        seekTo(sent.start);
-                                        speakChinese(
-                                          sent.tokens.join(''),
-                                          playbackRate
-                                        );
-                                      }}
-                                      title="Phát câu này"
-                                      className="ml-auto text-xs font-mono-code text-purple-300/60 hover:text-cyan-300 px-1.5 py-0.5 rounded"
-                                    >
-                                      ▶ {formatTime(sent.start)}
-                                    </button>
+                                        Hủy
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleSaveEditedSentenceInline(
+                                            sent.id
+                                          )
+                                        }
+                                        className="px-3 py-1 rounded-lg text-xs font-semibold bg-cyan-500/30 border border-cyan-400/50 text-cyan-100"
+                                      >
+                                        Lưu câu
+                                      </button>
+                                    </div>
                                   </div>
-                                )}
+                                );
+                              }
 
-                                {layers.pinyin && (
-                                  <p className="pinyin-line text-[15px] text-purple-200/80 mt-1 font-normal tracking-wide">
-                                    {sent.pinyin}
-                                  </p>
-                                )}
+                              return (
+                                <div
+                                  key={sent.id}
+                                  className={`sentence-card group rounded-xl p-2.5 -mx-2.5 transition-all ${
+                                    isActive
+                                      ? 'bg-purple-500/15 border border-purple-300/35'
+                                      : 'hover:bg-white/[0.03]'
+                                  }`}
+                                >
+                                  {layers.hanzi && (
+                                    <div className="hanzi-line font-cn text-[24px] md:text-[26px] font-medium leading-[1.55] tracking-wide text-white flex flex-wrap items-baseline gap-y-1">
+                                      {sent.tokens.map((token, tIdx) => (
+                                        <span
+                                          key={tIdx}
+                                          onClick={(e) =>
+                                            handleWordClick(token, e)
+                                          }
+                                          className="cursor-pointer rounded px-0.5 transition-all hover:bg-amber-400/25 hover:text-amber-200"
+                                          title="Nhấn để tra từ điển & phát âm"
+                                        >
+                                          {token}
+                                        </span>
+                                      ))}
 
-                                {layers.meaning && (
-                                  <p className="text-[13.5px] text-purple-200/60 mt-1">
-                                    {sent.meaning}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                          })
+                                      <div className="ml-auto flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            seekTo(sent.start);
+                                            speakChinese(
+                                              sent.tokens.join(''),
+                                              playbackRate
+                                            );
+                                          }}
+                                          title="Phát câu này"
+                                          className="text-xs font-mono-code text-purple-300/70 hover:text-cyan-300 px-1.5 py-0.5 rounded bg-white/5"
+                                        >
+                                          ▶ {formatTime(sent.start)}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingSentenceId(sent.id);
+                                            setEditSentHanzi(
+                                              sent.tokens.join('')
+                                            );
+                                            setEditSentPinyin(sent.pinyin);
+                                            setEditSentMeaning(sent.meaning);
+                                          }}
+                                          title="Sửa câu này"
+                                          className="p-1 rounded bg-white/5 hover:bg-purple-500/30 text-purple-200/70 hover:text-white"
+                                        >
+                                          <Pencil className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleDeleteSentenceFromCurrentLesson(
+                                              sent.id
+                                            )
+                                          }
+                                          title="Xóa câu này"
+                                          className="p-1 rounded bg-white/5 hover:bg-rose-500/30 text-purple-200/70 hover:text-rose-300"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {layers.pinyin && sent.pinyin && (
+                                    <p className="pinyin-line text-[15px] text-purple-200/80 mt-1 font-normal tracking-wide">
+                                      {sent.pinyin}
+                                    </p>
+                                  )}
+
+                                  {layers.meaning && sent.meaning && (
+                                    <p className="text-[13.5px] text-purple-200/60 mt-1">
+                                      {sent.meaning}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* INLINE ADD NEW SENTENCE OR ATTACH PDF/IMAGE BAR */}
+                        {isAddingSentenceInline ? (
+                          <form
+                            onSubmit={handleAddSentenceInline}
+                            className="rounded-xl p-3.5 bg-purple-900/35 border border-cyan-400/45 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-cyan-300">
+                                Thêm câu văn bản mới vào bài học
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setIsAddingSentenceInline(false)}
+                                className="text-purple-200/70 hover:text-white"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              required
+                              value={newSentHanzi}
+                              onChange={(e) => setNewSentHanzi(e.target.value)}
+                              placeholder="Nhập chữ Hán (ví dụ: 我们在听这首歌，多美的茶。)..."
+                              className="w-full rounded-lg bg-black/50 border border-purple-300/30 px-3 py-1.5 font-cn text-sm text-white focus:outline-none focus:border-cyan-400"
+                            />
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                type="text"
+                                value={newSentPinyin}
+                                onChange={(e) =>
+                                  setNewSentPinyin(e.target.value)
+                                }
+                                placeholder="Pinyin (tùy chọn - tự động tạo nếu để trống)"
+                                className="w-full rounded-lg bg-black/50 border border-purple-300/30 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                              />
+                              <input
+                                type="text"
+                                value={newSentMeaning}
+                                onChange={(e) =>
+                                  setNewSentMeaning(e.target.value)
+                                }
+                                placeholder="Nghĩa tiếng Việt (tùy chọn)"
+                                className="w-full rounded-lg bg-black/50 border border-purple-300/30 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                              />
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setIsAddingSentenceInline(false)}
+                                className="px-3 py-1 rounded-lg text-xs bg-white/10 text-purple-200"
+                              >
+                                Hủy
+                              </button>
+                              <button
+                                type="submit"
+                                className="px-3.5 py-1 rounded-lg text-xs font-semibold bg-gradient-to-r from-purple-500 to-cyan-500 text-white"
+                              >
+                                + Thêm câu
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setIsAddingSentenceInline(true)}
+                              className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-purple-300/25 text-purple-100 flex items-center gap-1.5"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-cyan-300" />
+                              <span>Thêm câu văn bản</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                studioQuickAssetInputRef.current?.click()
+                              }
+                              className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-purple-300/25 text-purple-100 flex items-center gap-1.5"
+                            >
+                              <Upload className="w-3.5 h-3.5 text-amber-300" />
+                              <span>Thêm PDF / Ảnh / SRT</span>
+                            </button>
+                          </div>
                         )}
 
                         {/* Glowing Cursive Gold Handwriting Annotation matching Mockup 1 */}
@@ -3313,6 +3941,18 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Unified Multi-Asset Lesson Create & Edit Modal (MP3 + PDF + Images + Transcript) */}
+      <LessonEditorModal
+        isOpen={isLessonEditorOpen}
+        editingLesson={editingLessonItem}
+        defaultFolder={selectedFolder}
+        onClose={() => {
+          setIsLessonEditorOpen(false);
+          setEditingLessonItem(null);
+        }}
+        onSaveLesson={handleSaveLessonFromModal}
+      />
 
       {/* Toast Notification */}
       {toastMessage && (

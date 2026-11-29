@@ -22,6 +22,13 @@ export interface TranscriptSentence {
   highlightToken?: string;
 }
 
+export interface LessonAsset {
+  id: string;
+  type: 'pdf' | 'image';
+  name: string;
+  url: string;
+}
+
 export interface LessonItem {
   id: string;
   title: string;
@@ -34,6 +41,9 @@ export interface LessonItem {
   dateAdded: string;
   isRecent?: boolean;
   audioUrl: string | null;
+  audioFileName?: string;
+  assets?: LessonAsset[];
+  rawTranscript?: string;
   marks: TimelineMark[];
   sentences: TranscriptSentence[];
   noteHtml: string;
@@ -114,16 +124,16 @@ export const EMPTY_LESSON_PLACEHOLDER: LessonItem = {
   dateAdded: '—',
   isRecent: false,
   audioUrl: null,
+  audioFileName: '',
+  assets: [],
+  rawTranscript: '',
   marks: [],
   sentences: [],
   noteHtml: '',
   quickChips: []
 };
 
-// No pre-loaded sample lessons
 export const INITIAL_LESSONS: LessonItem[] = [];
-
-// No pre-loaded sample vocabulary
 export const INITIAL_VOCAB: VocabItem[] = [];
 
 export function segmentChineseText(text: string): string[] {
@@ -149,6 +159,18 @@ export function segmentChineseText(text: string): string[] {
     }
   }
   return tokens;
+}
+
+export function generateAutoPinyin(tokens: string[]): string {
+  const parts: string[] = [];
+  for (const t of tokens) {
+    if (MINI_DICT[t]) {
+      parts.push(MINI_DICT[t].pinyin);
+    } else if (!/^[，。？！、,.!?\s]$/.test(t)) {
+      parts.push(t);
+    }
+  }
+  return parts.join(' ');
 }
 
 export function parseSrtOrTxtToSentences(content: string): TranscriptSentence[] {
@@ -179,27 +201,54 @@ export function parseSrtOrTxtToSentences(content: string): TranscriptSentence[] 
       const nextText =
         lines[i + 1] && !lines[i + 1].includes('-->')
           ? lines[++i]
-          : '字幕内容';
-      sentences.push({
-        id: `srt-${sentences.length + 1}`,
-        start: startSec,
-        end: Math.max(startSec + 4, endSec),
-        tokens: segmentChineseText(nextText),
-        pinyin: 'Tự động tách từ từ phụ đề SRT',
-        meaning: 'Nhấn vào từng từ chữ Hán để tra nghĩa và lưu vào Flashcard.'
-      });
+          : '';
+      if (nextText) {
+        const tokens = segmentChineseText(nextText);
+        sentences.push({
+          id: `srt-${Date.now()}-${sentences.length + 1}`,
+          start: startSec,
+          end: Math.max(startSec + 4, endSec),
+          tokens,
+          pinyin: generateAutoPinyin(tokens),
+          meaning: ''
+        });
+      }
     } else {
+      // Allow optional format: "汉字 | pinyin | nghĩa" or plain Chinese text
+      const parts = line.split('|').map((p) => p.trim());
+      const hanziPart = parts[0];
+      const tokens = segmentChineseText(hanziPart);
+      const customPinyin = parts[1] || generateAutoPinyin(tokens);
+      const customMeaning = parts[2] || '';
+
       sentences.push({
-        id: `txt-${sentences.length + 1}`,
+        id: `txt-${Date.now()}-${sentences.length + 1}`,
         start: currentStart,
         end: currentStart + 7,
-        tokens: segmentChineseText(line),
-        pinyin: 'Phụ đề văn bản đã nhập',
-        meaning: 'Nhấn vào từng chữ Hán để tra từ điển Hán - Việt.'
+        tokens,
+        pinyin: customPinyin,
+        meaning: customMeaning
       });
       currentStart += 7;
     }
   }
 
   return sentences;
+}
+
+export function sentencesToRawTranscript(sentences: TranscriptSentence[]): string {
+  return sentences
+    .map((s) => {
+      const hanzi = s.tokens.join('');
+      const hasCustomPinyin = s.pinyin && s.pinyin.trim().length > 0;
+      const hasMeaning = s.meaning && s.meaning.trim().length > 0;
+      if (hasMeaning) {
+        return `${hanzi} | ${s.pinyin} | ${s.meaning}`;
+      }
+      if (hasCustomPinyin && s.pinyin !== generateAutoPinyin(s.tokens)) {
+        return `${hanzi} | ${s.pinyin}`;
+      }
+      return hanzi;
+    })
+    .join('\n');
 }
