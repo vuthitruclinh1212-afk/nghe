@@ -116,7 +116,7 @@ export const EMPTY_LESSON_PLACEHOLDER: LessonItem = {
   audioUrl: null,
   marks: [],
   sentences: [],
-  noteHtml: `<p><strong>KHÔNG GIAN GHI CHÚ CHÍNH</strong></p><p>Chưa có bài nghe nào đang mở. Hãy nhấn <em>+ Thêm tệp</em> để tải file MP3 / SRT hoặc nhập văn bản bài học của bạn.</p>`,
+  noteHtml: '',
   quickChips: []
 };
 

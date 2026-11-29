@@ -58,8 +58,8 @@ interface WordPopoverState {
 }
 
 const STORAGE_KEYS = {
-  LESSONS: 'xinglisten_lessons_v2',
-  VOCAB: 'xinglisten_vocab_v2'
+  LESSONS: 'xinglisten_lessons_v3',
+  VOCAB: 'xinglisten_vocab_v3'
 };
 
 export function formatTime(seconds: number): string {
@@ -75,6 +75,7 @@ export default function App() {
   const [lessons, setLessons] = useState<LessonItem[]>(() => {
     try {
       localStorage.removeItem('xinglisten_lessons_v1');
+      localStorage.removeItem('xinglisten_lessons_v2');
       const saved = localStorage.getItem(STORAGE_KEYS.LESSONS);
       return saved ? JSON.parse(saved) : INITIAL_LESSONS;
     } catch {
@@ -84,6 +85,7 @@ export default function App() {
   const [vocabList, setVocabList] = useState<VocabItem[]>(() => {
     try {
       localStorage.removeItem('xinglisten_vocab_v1');
+      localStorage.removeItem('xinglisten_vocab_v2');
       const saved = localStorage.getItem(STORAGE_KEYS.VOCAB);
       return saved ? JSON.parse(saved) : INITIAL_VOCAB;
     } catch {
@@ -520,49 +522,17 @@ export default function App() {
         title: audioFile.name.replace(/\.[^.]+$/, ''),
         folder: 'hsk3-1-5',
         source: 'MP3',
-        tags: [
-          { label: 'HSK 3', color: 'gold' },
-          { label: 'Tự tải lên', color: 'cyan' }
-        ],
-        status: 'in-progress',
-        progress: 5,
+        tags: [],
+        status: 'unheard',
+        progress: 0,
         duration: decodedDuration,
         dateAdded: 'Vừa thêm',
         isRecent: true,
         audioUrl: url,
-        marks: [
-          {
-            id: `m-${Date.now()}`,
-            time: Math.min(15, Math.floor(decodedDuration * 0.2)),
-            color: 'gold',
-            title: formatTime(Math.min(15, Math.floor(decodedDuration * 0.2))),
-            note: 'Mốc tự động tạo khi nhập tệp MP3 mới.'
-          }
-        ],
-        sentences: subFile
-          ? parsedSentences
-          : [
-              {
-                id: 'up-1',
-                start: 0,
-                end: 10,
-                tokens: ['我们', '在', '听', '这', '首', '歌', '，', '多', '美', '的', '茶', '。'],
-                pinyin: 'wǒmen zài tīng zhè shǒu gē, duō měi de chá.',
-                meaning:
-                  'File MP3 của bạn đã sẵn sàng phát! Bạn có thể kéo thả thêm file .SRT hoặc .TXT để đồng bộ phụ đề.',
-                highlightToken: '多美的茶'
-              },
-              {
-                id: 'up-2',
-                start: 10,
-                end: 20,
-                tokens: ['我', '每天', '练习', '中文', '，', '准备', '考试', '。'],
-                pinyin: 'wǒ měitiān liànxí Zhōngwén, zhǔnbèi kǎoshì.',
-                meaning: 'Nhấn vào từng từ chữ Hán để tra từ điển hoặc bật bút vẽ vàng để ghi chú trực tiếp.'
-              }
-            ],
-        noteHtml: `<p><strong>GHI CHÚ FILE: ${audioFile.name}</strong></p><p>Đã tải lên tệp âm thanh thật (${formatTime(decodedDuration)}). Nhấn Play ở thanh dưới cùng để nghe với sóng âm thật.</p>`,
-        quickChips: ['file tự tải lên', 'luyện nghe MP3', 'ghi chú nhanh']
+        marks: [],
+        sentences: subFile ? parsedSentences : [],
+        noteHtml: '',
+        quickChips: []
       };
 
       setLessons((prev) => [newLesson, ...prev]);
@@ -1223,16 +1193,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Tiny ambient scatter dots along track like Mockup 1 */}
-                {[18, 28, 39, 52, 61, 78, 88].map((pct) => (
-                  <span
-                    key={pct}
-                    className="w-1 h-1 rounded-full bg-amber-300/50 absolute top-1/2 -translate-y-1/2 pointer-events-none"
-                    style={{ left: `${pct}%` }}
-                  />
-                ))}
-
-                {/* Main Interactive Timestamp Marks (01:23, 03:45, 01:51) */}
+                {/* Main Interactive Timestamp Marks */}
                 {currentLesson.marks.map((mark) => {
                   const pct = Math.min(
                     94,
@@ -3218,36 +3179,25 @@ export default function App() {
             onSubmit={(e) => {
               e.preventDefault();
               if (!importLinkTitle.trim()) return;
-              const sents = parseSrtOrTxtToSentences(
-                importLinkScript || '我们在听这首歌，多美的茶。'
-              );
+              const sents = importLinkScript.trim()
+                ? parseSrtOrTxtToSentences(importLinkScript)
+                : [];
               const newLesson: LessonItem = {
                 id: `link-${Date.now()}`,
                 title: importLinkTitle.trim(),
                 folder: 'hsk3-1-5',
                 source: 'VIDEO',
-                tags: [
-                  { label: 'HSK 3', color: 'gold' },
-                  { label: 'Video', color: 'cyan' }
-                ],
+                tags: [],
                 status: 'unheard',
                 progress: 0,
                 duration: Math.max(60, sents.length * 8),
                 dateAdded: 'Vừa thêm',
                 isRecent: true,
                 audioUrl: null,
-                marks: [
-                  {
-                    id: `m-${Date.now()}`,
-                    time: 7,
-                    color: 'cyan',
-                    title: '00:07',
-                    note: 'Mốc mở đầu bài nghe từ Link/Transcript.'
-                  }
-                ],
+                marks: [],
                 sentences: sents,
-                noteHtml: `<p><strong>GHI CHÚ BÀI: ${importLinkTitle}</strong></p><p>Bài học được tạo từ link/văn bản tiếng Trung. Nhấn vào từng từ bên trái để tra nghĩa.</p>`,
-                quickChips: ['bài mới nhập', 'ghi chú nhanh']
+                noteHtml: '',
+                quickChips: []
               };
               setLessons((prev) => [newLesson, ...prev]);
               setCurrentLessonId(newLesson.id);
